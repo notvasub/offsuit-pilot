@@ -14,9 +14,10 @@ fn find<'a>(nodes: &'a [Node], label: &str) -> Option<&'a Node> {
     nodes.iter().find(|n| n.label == label)
 }
 
-/// All my chips: the only number on the home screen.
+/// All my chips: the only number in the middle of the home screen. Small counters can be at its edges.
 fn balance(nodes: &[Node]) -> Option<i64> {
-    let mut numbers = nodes.iter().filter(|n| is_amount(&n.label)).map(|n| amount(&n.label));
+    let central = |n: &&Node| (n.frame[0] + n.frame[2] / 2 - 201).abs() < 20;
+    let mut numbers = nodes.iter().filter(central).filter(|n| is_amount(&n.label)).map(|n| amount(&n.label));
     let first = numbers.next()?;
     numbers.all(|n| n == first).then_some(first)
 }

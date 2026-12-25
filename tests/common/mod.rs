@@ -292,6 +292,7 @@ impl World {
                 out.push(node(ARENA, "AI Arena\nPlay against AI opponents", [372, 282, 30, 200]));
                 out.push(node(FORBIDDEN, "Create an account\nKeep your chips and items\nCreate", [20, 572, 362, 72]));
                 out.push(node(21, chips(self.balance), [177, 77, 47, 18]));
+                out.push(node(36, "3", [346, 68, 48, 36])); // unread messages
             }
             Place::Sheet => {
                 let stakes = self.stakes();

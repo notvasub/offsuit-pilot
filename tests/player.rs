@@ -2,11 +2,12 @@
 
 mod common;
 
-use common::{Coin, ME, Pretend, World};
-use offsuit_pilot::config::STAKES;
+use common::{Coin, ME, Place, Pretend, World};
+use offsuit_pilot::config::{STAKES, chips};
 use offsuit_pilot::control::Jev;
 use offsuit_pilot::engine::{Act, Brain, By, Chance, Decision, Question};
 use offsuit_pilot::events::{Event, Tell, Turn};
+use offsuit_pilot::lobby;
 use offsuit_pilot::player::{Options, Played, Player};
 use offsuit_pilot::problem::Res;
 use offsuit_pilot::tracker::Blinds;
@@ -98,6 +99,27 @@ impl Brain for Always {
     fn decide(&self, _: &Question) -> Res<Decision> {
         let odds = vec![Chance { act: self.0, to: self.1, p: 1.0 }];
         Ok(Decision { by: By::Table, act: self.0, to: self.1, why: None, odds, ms: 1 })
+    }
+}
+
+#[tokio::test(start_paused = true, flavor = "current_thread")]
+async fn it_finds_its_way_from_the_home_screen_to_every_table() {
+    for (at, stakes) in STAKES.iter().enumerate() {
+        for balance in [stakes.least, stakes.most, stakes.most * 7] {
+            let mut world = World::new(at as u64);
+            world.balance = balance;
+            let mut phone = Pretend::new(world);
+            let asked = std::cell::RefCell::new(String::new());
+            let agree = async |question: String| {
+                asked.replace(question);
+                true
+            };
+            let open = lobby::find_seat(&mut phone, stakes, agree, |_| {}).await;
+            assert_eq!(open.map_err(|e| e.0), Ok(false), "{} with {balance}", stakes.name);
+            let buy_in = if balance >= stakes.most { stakes.most } else { stakes.least };
+            assert!(asked.borrow().contains(&format!("buy-in {} of your {} play", chips(buy_in), chips(balance))));
+            assert!(phone.world().place == Place::Table && phone.world().slider == at);
+        }
     }
 }
 

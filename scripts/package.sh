@@ -10,25 +10,28 @@ cp "target/$target/release/offsuit-pilot" LICENSE NOTICE README.md $out/offsuit-
 cp vendor/opentui-native/*-* vendor/opentui-native/LICENSE $out/offsuit-pilot/licenses/OpenTUI/
 
 # Every Rust library that is part of the program.
-cargo metadata --locked --format-version 1 --filter-platform "$target" |
-    jq -r '.packages[] | select(.source != null) | [.name + "-" + .version, .license // "see the source", .manifest_path] | @tsv' |
-    while IFS="$(printf '\t')" read -r library license manifest; do
-        echo "$library: $license" >> $out/offsuit-pilot/licenses/LIBRARIES
-        from=$(dirname "$manifest")
-        for folder in "$from" "$from/.." "$from/../.."; do
-            texts=$(find "$folder" -maxdepth 1 -type f \( -iname 'licen[sc]e*' -o -iname 'copying*' -o -iname 'notice*' \))
-            [ -z "$texts" ] && continue
-            mkdir -p "$out/offsuit-pilot/licenses/$library"
-            echo "$texts" | while read -r text; do cp "$text" "$out/offsuit-pilot/licenses/$library/"; done
-            break
-        done
-        # These come from one repository, and leave its licence out of what they publish.
-        case "$library" in idevice-* | ns-keyed-archive-* | plist-macro-*)
-            mkdir -p "$out/offsuit-pilot/licenses/$library"
-            cp scripts/licenses/idevice.txt "$out/offsuit-pilot/licenses/$library/LICENSE.txt" ;;
-        esac
+# In steps, not one long pipe: a pipe only fails if its last part does.
+cargo metadata --locked --format-version 1 --filter-platform "$target" > $out/metadata
+jq -r '.packages[] | select(.source != null) | [.name + "-" + .version, .license // "see the source", .manifest_path] | @tsv' \
+    $out/metadata > $out/libraries
+while IFS="$(printf '\t')" read -r library license manifest; do
+    echo "$library: $license" >> $out/offsuit-pilot/licenses/LIBRARIES
+    from=$(dirname "$manifest")
+    for folder in "$from" "$from/.." "$from/../.."; do
+        texts=$(find "$folder" -maxdepth 1 -type f \( -iname 'licen[sc]e*' -o -iname 'copying*' -o -iname 'notice*' \))
+        [ -z "$texts" ] && continue
+        mkdir -p "$out/offsuit-pilot/licenses/$library"
+        echo "$texts" | while read -r text; do cp "$text" "$out/offsuit-pilot/licenses/$library/"; done
+        break
     done
+    # These come from one repository, and leave its licence out of what they publish.
+    case "$library" in idevice-* | ns-keyed-archive-* | plist-macro-*)
+        mkdir -p "$out/offsuit-pilot/licenses/$library"
+        cp scripts/licenses/idevice.txt "$out/offsuit-pilot/licenses/$library/LICENSE.txt" ;;
+    esac
+    [ -d "$out/offsuit-pilot/licenses/$library" ] || { echo "$library has no licence text" >&2; exit 1; }
+done < $out/libraries
 
 cd $out
 tar -czf "$name.tar.gz" offsuit-pilot
-if command -v sha256sum >/dev/null; then sha256sum "$name.tar.gz"; else shasum -a 256 "$name.tar.gz"; fi > "$name.tar.gz.sha256"
+shasum -a 256 "$name.tar.gz" > "$name.tar.gz.sha256"

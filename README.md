@@ -83,7 +83,7 @@ Press Ctrl+C to stop at any time.
 ## How it works
 
 ```mermaid
-flowchart LR
+flowchart TB
   A[iPhone] -- labels, over USB --> B[Screen reader]
   A -- screenshot, only for new cards --> C[Card reader]
   B --> D[Betting tracker]

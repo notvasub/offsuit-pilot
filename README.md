@@ -7,22 +7,30 @@
 
 <p align="center">
   <a href="https://github.com/notvasub/offsuit-pilot/actions/workflows/test.yml"><img alt="Tests" src="https://github.com/notvasub/offsuit-pilot/actions/workflows/test.yml/badge.svg"></a>
+  <a href="https://github.com/notvasub/offsuit-pilot/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/notvasub/offsuit-pilot"></a>
   <a href="LICENSE"><img alt="License: GPL-3.0-or-later" src="https://img.shields.io/badge/license-GPL--3.0--or--later-blue"></a>
-  <img alt="Python 3.11 or later" src="https://img.shields.io/badge/python-3.11%2B-blue">
+  <img alt="Written in Rust" src="https://img.shields.io/badge/written%20in-Rust-b7410e">
   <img alt="iOS 27 or later" src="https://img.shields.io/badge/iOS-27%2B-black">
 </p>
 
 <p align="center">
   <img alt="The phone on the left plays ace-queen by itself: it calls twice, then folds to a bet on the flop. On the right are the odds the AI gave each move." src="docs/media/demo.gif" width="860">
+  <br><sub>Filmed with version 0.1. The phone's side looks the same now, only quicker.</sub>
 </p>
 
 Offsuit Pilot reads the table of the poker app [Offsuit](https://apps.apple.com/app/id6446099491), asks a self-taught poker model what to do, and touches the screen like a finger would. It plays the app's own bots, with play chips.
 
-- **Quick.** Before the flop it folds or calls 0.06 to 0.34 seconds after its turn comes. A whole screen is read in about 0.08 seconds.
+- **Quick.** It reads the whole screen in about 20 milliseconds. Before the flop it usually touches the screen 0.02 to 0.3 seconds after its turn comes.
 - **A real poker model.** [Sharingan](https://github.com/markokraemer/poker-sharingan) learned by playing against itself. On the turn and river it solves the hand live, on your Mac.
-- **Follows every bet.** It rebuilds the whole betting history from what is on the screen, and says so when it cannot.
-- **Shows its thinking.** The terminal shows the odds of every move, and `--record` saves videos made by the phone itself.
+- **Yours to set.** Any of Offsuit's eight stakes, five models or your own, thinking time, videos and more.
+- **Shows its thinking.** The table, the odds of every move and the timing, live in your terminal.
+- **Changes itself, safely.** Tell `offsuit-pilot improve` what you want. Claude Code writes it, and it is only installed if it passes every test.
 - **Careful.** It never presses "Skip hand" or a buy button, never joins a table with real people, and asks before it buys in.
+
+<p align="center">
+  <img alt="The table with its bots, the board, the pilot's cards, the odds of the last decision and the hands so far" src="docs/media/game.svg" width="820">
+  <br><sub>The interface, with a made-up hand</sub>
+</p>
 
 ## Get started
 
@@ -30,7 +38,7 @@ You need:
 
 | | |
 | --- | --- |
-| **A Mac** | With Apple silicon, about 34 GB of free disk space, and Apple's command line tools. Tested on macOS 26 with 24 GB of memory. |
+| **A Mac** | With Apple silicon and about 33 GB of free disk space. Tested on macOS 26 with 24 GB of memory. |
 | **An iPhone** | With iOS 27 or later, a screen of 402 x 874 points ([which are those?](#other-iphones)), and a USB cable that carries data |
 | **Offsuit** | Installed on the phone and past its welcome screens |
 
@@ -48,37 +56,69 @@ Connect the phone, unlock it, and run this in Terminal:
 curl -fsSL https://raw.githubusercontent.com/notvasub/offsuit-pilot/main/install.sh | sh
 ```
 
-This installs the program, builds the poker engine and downloads its model. **The model is 28 GB**, so leave it running. If it is interrupted, run `offsuit-pilot setup` and it goes on from there.
+This installs the program and downloads the poker model. **The model is 28 GB**, so leave it running. If it is interrupted, run `offsuit-pilot setup` and it goes on from there.
 
 Tap **Trust** on the phone if it asks.
 
 ### 3. Play
 
-Double-click **Offsuit Pilot** in the Applications folder of your home folder, or run:
-
 ```bash
-offsuit-pilot play --hands 10
+offsuit-pilot
 ```
 
-It opens Offsuit, goes to **AI Arena**, sets the lowest stakes, and asks before it sits down.
+Choose **Play**. It opens Offsuit, goes to **AI Arena**, sets your stakes, and asks before it sits down. You can also double-click **Offsuit Pilot** in the Applications folder of your home folder.
 
-<p align="center">
-  <img alt="The terminal shows the cards, the odds of each move and the results so far" src="docs/media/terminal.svg" width="620">
-</p>
+## Make it yours
+
+Open **Settings** in the interface, or use the command line. These are the most useful ones:
+
+| Setting | What it does | Normally |
+| --- | --- | --- |
+| `stakes` | 1/2, 5/10, 50/100, 500/1K, 2K/4K, 5K/10K, 25K/50K or 100K/200K | 1/2 |
+| `hands` | How many hands to play | 10 |
+| `jev` | Has the small Jev model pick every control as well | on |
+| `jev-wait-ms` | How long to wait for a pick of Jev's that is not ready yet. 0 never waits | 3000 |
+| `think-ms` | The longest that Sharingan may think about one move | 5000 |
+| `model` | `small`, `sharingan-1`, `medium`, `paper`, `sharingan-2`, or a `.plcp` file of your own | small |
+| `record` | A folder for videos of every hand, made by the phone itself | off |
+
+```bash
+offsuit-pilot settings                     # shows all of them
+offsuit-pilot settings stakes 5/10         # changes one for good
+offsuit-pilot play --stakes 50/100 -n 25   # changes them for one game
+```
+
+**Jev** is on by default and needs an [OpenCode Go](https://opencode.ai) key. If you are signed in to OpenCode, it is found by itself; otherwise set `OPENCODE_API_KEY`. Without a key everything works, only without Jev.
+
+**The bigger models** are downloads of 125 to 187 GB. Only `small` has been tried in this program.
+
+## Have it changed for you
+
+```bash
+offsuit-pilot improve "show how often I win when I see a flop"
+```
+
+1. It makes a copy of the source on a branch of its own.
+2. [Claude Code](https://claude.com/claude-code) opens there with your request, and with instructions on how the program works and what must never change.
+3. When you leave Claude, the new version is built and has to pass every test. The safety tests are the ones from the version you already have, so a change cannot quietly weaken them.
+4. Only then does it ask whether to replace your version. `offsuit-pilot rollback` brings the old one back.
+
+If others could use it too, open a pull request from that branch. You need Claude Code, [Rust](https://rustup.rs) and Git for this.
 
 ## Commands
 
 | Command | What it does |
 | --- | --- |
-| `offsuit-pilot` | Opens a small menu |
-| `offsuit-pilot play -n 20` | Plays 20 hands |
-| `offsuit-pilot play --record videos` | Also saves a video of every hand, made by the phone itself, in the folder `videos` |
-| `offsuit-pilot play --jev` | Has the small Jev model pick every control as well. Needs an [OpenCode Go](https://opencode.ai) key in `OPENCODE_API_KEY`. |
-| `offsuit-pilot doctor` | Checks the engine and the phone |
-| `offsuit-pilot setup --model FILE --tables FOLDER` | Uses a copy of the model that you already have |
+| `offsuit-pilot` | Opens the interface |
+| `offsuit-pilot play` | Starts a game at once. `--plain` prints lines of text instead of the interface |
+| `offsuit-pilot setup` | Installs the model and gets the iPhone ready. `--model FILE --sizing local --tables FOLDER` uses copies you already have |
+| `offsuit-pilot doctor` | Checks the model, Jev and the phone |
+| `offsuit-pilot settings` | Shows or changes the settings |
+| `offsuit-pilot improve` | Has Claude Code change the program |
+| `offsuit-pilot rollback` | Goes back to the version before the last improvement |
 | `offsuit-pilot uninstall` | Deletes everything the setup made |
 
-Press Ctrl+C to stop at any time.
+`offsuit-pilot play --help` lists the options for one game.
 
 ## How it works
 
@@ -93,24 +133,24 @@ flowchart TB
   F -- press, swipe or drag --> A
 ```
 
-There are two ideas behind the speed:
+There are three ideas behind the speed:
 
-1. **Ask the phone for exactly what is needed.** Tools usually wait 1 to 2.5 seconds for the phone to push a whole screen. This keeps one connection open and asks for the elements itself, many at a time.
-2. **Think while the others act.** The likely ways that the turn can come round are sent to the model early, so the answer is usually there first.
+1. **Ask the phone for exactly what is needed.** Tools usually wait 1 to 2.5 seconds for the phone to push a whole screen. This keeps one connection open and asks for the elements itself, many in one go.
+2. **Think while the others act.** The likely ways that the turn can come round are sent to the model early, and the touches that would follow to Jev. So the answers are usually there first.
+3. **One program.** The link to the phone, the poker model and the interface are a single Rust program, with nothing to start and no servers to talk to in between.
 
 ### Measured
 
-On an iPhone 16 Pro with iOS 27.0.1 and a Mac with 24 GB of memory. "Time to touch" runs from the first reading that shows the bot's buttons, that reading included, to the start of the first touch.
+On an iPhone 16 Pro with iOS 27.0.1 and a Mac with 24 GB of memory. "Time to touch" runs from the first reading that shows the pilot's buttons, that reading included, to the start of the first touch.
 
-| What | Time | Measured |
+| What | Version 0.1, Python | Now, Rust |
 | --- | --- | --- |
-| Reading a whole screen of labels | 0.07 to 0.10 s | ten Settings pages, 25 reads each, middle value for each page |
-| The same, waiting for the phone to send it | 1.2 s | the same pages, once each |
-| Time to touch, folds and calls before the flop | **0.14 s**, from 0.06 to 0.34 s | middle value of 28 turns at the bot table |
-| Time to touch, checks, calls and folds after the flop | 0.07 to 1.0 s | 5 turns, some of them solved live |
-| Time to touch, bets and raises | 0.7 to 1.7 s | 4 turns with `--jev`, including the wait for its answers |
+| Reading a whole screen of labels | 55 ms | **17 to 20 ms** |
+| Connecting to the phone | not measured | 0.09 s |
+| Time to touch, folds and calls before the flop | 0.14 s (28 turns, without Jev) | **0.08 s** (14 turns, with Jev), from 0.02 to 0.31 s |
+| Time to touch after the flop, or for a raise | 0.07 to 1.7 s (9 turns) | not measured at a real table yet |
 
-Apart from the bets and raises, everything was played without `--jev`, which adds time. These are small samples from a few sessions, not a benchmark. Turns where it had lost track of the betting are left out.
+These are middle values of small samples, not a benchmark. The reading times are of Offsuit's own screens. What is left of the time to touch is mostly the app: it shows the buttons before it shows what the last bot did.
 
 [More about each part](docs/how-it-works.md)
 
@@ -118,7 +158,7 @@ Apart from the bets and raises, everything was played without `--jev`, which add
 
 It plays a careful, sensible game, but **nobody has measured how well it does against Offsuit's bots**. A few dozen hands say almost nothing: luck is far bigger than skill over so few.
 
-What is known is about the model. Sharingan follows the method of Pluribus, the first AI to beat professionals at six-player no-limit hold'em. This project uses its smallest version, which knows fewer bet sizes. Its author describes the models as research baselines with known weaknesses.
+What is known is about the model. Sharingan follows the method of Pluribus, the first AI to beat professionals at six-player no-limit hold'em. The normal setting uses its smallest version, which knows fewer bet sizes. Its author describes the models as research baselines with known weaknesses.
 
 It folds a lot. At a table for six that is normal: when everyone before it has folded, it plays 17% of its hands from the first seat and 44% from the dealer's seat (600 random hands each).
 
@@ -130,24 +170,25 @@ On any other size it stops before touching anything. Adding one is the [most wan
 
 ## Is it safe?
 
-- **For your phone:** nothing is installed on it as an app or profile. It does need Developer Mode, and it loads Apple's developer image, the one Xcode uses, which may stay there after a restart. To load it, Apple's signing server is sent an identifier of the phone, over a connection that is not encrypted. Developer Mode lowers some of the phone's protection, so [undo both](docs/troubleshooting.md#leaving-the-phone-as-it-was) when you no longer use this.
-- **For your privacy:** it stops as soon as another app is in front. Videos made with `--record` show the whole screen, so look for notifications before you share one. Everything stays on your Mac, unless you use `--jev`, which sends the names of the poker controls to OpenCode.
-- **For your chips:** it only sits down at the lowest stakes, 1/2, with a buy-in of 200 play chips, and only after you agree.
+- **For your phone:** nothing is installed on it as an app or profile. It does need Developer Mode, and it loads Apple's developer image, the one Xcode uses, which may stay there after a restart. To load it, Apple's signing server is sent an identifier of the phone. Developer Mode lowers some of the phone's protection, so [undo both](docs/troubleshooting.md#leaving-the-phone-as-it-was) when you no longer use this.
+- **For your privacy:** it stops as soon as another app is in front. Videos show the whole screen, so look for notifications before you share one. Everything stays on your Mac, except for what Jev gets: the names and amounts on the poker controls go to OpenCode. Turn that off with `offsuit-pilot settings jev off`.
+- **For your chips:** it sits down at the stakes you chose, with 20 to 100 big blinds of play chips, and only after you agree. It checks first that you have enough.
 
 **Do not use it against people.** Bots at tables with real players or real money are cheating, and usually against the law or the rules. This one only plays the app's own bots, and changes to that will not be merged. Offsuit's own terms apply too.
 
 ## Something does not work?
 
-Run `offsuit-pilot doctor`, then look at [Troubleshooting](docs/troubleshooting.md). If that does not help, [open an issue](https://github.com/notvasub/offsuit-pilot/issues/new/choose).
+Run `offsuit-pilot doctor`, then look at [Troubleshooting](docs/troubleshooting.md). If that does not help, [open an issue](https://github.com/notvasub/offsuit-pilot/issues/new/choose), or let `offsuit-pilot improve` have a go at it.
 
 ## Thanks
 
-- [Sharingan](https://github.com/markokraemer/poker-sharingan) by Marko Kraemer: the poker model and its server. All the poker skill here is theirs.
-- [pymobiledevice3](https://github.com/doronz88/pymobiledevice3) by doronz88: the connection to the iPhone
-- [AXe](https://github.com/cameroncooke/AXe) by Cameron Cooke: notes on Apple's accessibility protocol
+- [Sharingan](https://github.com/markokraemer/poker-sharingan) by Marko Kraemer: the poker model and its engine. All the poker skill here is theirs.
+- [idevice](https://github.com/jkcoxson/idevice) by Jackson Coxson: the connection to the iPhone
+- [OpenTUI](https://opentui.com): the interface in the terminal
+- [pymobiledevice3](https://github.com/doronz88/pymobiledevice3) by doronz88, which version 0.1 was built on, and [AXe](https://github.com/cameroncooke/AXe) by Cameron Cooke: notes on Apple's accessibility protocol
 
 This project is not connected to Offsuit, Apple or the makers of Sharingan.
 
 ## License
 
-[GPL-3.0-or-later](LICENSE), because it builds on pymobiledevice3. Sharingan has its own licence, Apache 2.0, and is downloaded from its author.
+[GPL-3.0-or-later](LICENSE). The parts it is built with keep their own licences: see [NOTICE](NOTICE).

@@ -275,7 +275,7 @@ impl Ui {
             }
         });
         let hero = Custom::new(app, Hero).height(5);
-        let row = View::new(app).row().gap(2).grow(1.0);
+        let row = View::new(app).row().gap(2).grow(1.0).max_height(14);
         row.add(&panel(app, "").grow(3.0).child(&list));
         row.add(&panel(app, "This game").grow(2.0).padding_y(1).child(&Text::new(app, summary(&settings))));
         self.body.add(&View::new(app).grow(1.0).padding_x(2).padding_y(1).gap(1).child(&hero).child(&row));

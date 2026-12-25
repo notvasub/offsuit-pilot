@@ -1,0 +1,39 @@
+# A tag such as v0.2.0 makes a release with programs that are ready to use.
+name: release
+on:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: write
+jobs:
+  build:
+    strategy:
+      matrix:
+        include:
+          - { os: macos-latest, target: aarch64-apple-darwin, name: offsuit-pilot-macos-arm64 }
+          - { os: macos-15-intel, target: x86_64-apple-darwin, name: offsuit-pilot-macos-x64 }
+    runs-on: ${{ matrix.os }}
+    env:
+      MACOSX_DEPLOYMENT_TARGET: "13.0"
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - run: grep -qx "version = \"${GITHUB_REF_NAME#v}\"" Cargo.toml
+      - run: sh scripts/fetch-opentui.sh
+      - run: cargo test --locked
+      - run: cargo build --locked --release --target ${{ matrix.target }}
+      - run: ./target/${{ matrix.target }}/release/offsuit-pilot --version
+      - run: sh scripts/package.sh ${{ matrix.target }} ${{ matrix.name }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.name }}
+          path: target/package/*.tar.gz*
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { path: files, merge-multiple: true }
+      - run: gh release create "$GITHUB_REF_NAME" files/* --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes
+        env:
+          GH_TOKEN: ${{ github.token }}

@@ -1,0 +1,42 @@
+[package]
+name = "offsuit-pilot"
+version = "0.2.0"
+edition = "2024"
+rust-version = "1.90"
+description = "A poker AI that plays on a real iPhone over a USB cable. No jailbreak, and no app to install on the phone."
+license = "GPL-3.0-or-later"
+repository = "https://github.com/notvasub/offsuit-pilot"
+
+[dependencies]
+clap = { version = "4", features = ["derive"] }
+idevice = { version = "=0.1.68", default-features = false, features = ["ring", "amfi", "core_device", "core_device_proxy", "cryptexd", "display_stream", "mobile_image_mounter", "rsd", "tss", "tunnel_tcp_stack", "usbmuxd", "pair"] }
+opentui = "=0.9.19"
+plist = "1"
+png = "0.18"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+ring = "0.17"
+sharingan-serve = { git = "https://github.com/markokraemer/poker-sharingan", rev = "6a11d9b4e44e4819ed5eacb53552118ed1374f1b" }
+tar = "0.4"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "io-util", "signal", "fs"] }
+ureq = { version = "2.10", features = ["json"] }
+uuid = { version = "1", features = ["v4"] }
+futures = "0.3"
+libc = "0.2"
+
+[dev-dependencies]
+tokio = { version = "1", features = ["test-util"] }
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+panic = "unwind" # a search that fails falls back to the trained strategy instead of ending the game
+strip = "symbols"
+
+# For working on the code: quick to build, and still fast enough to play.
+[profile.dev]
+opt-level = 1
+
+[profile.dev.package."*"]
+opt-level = 3

@@ -20,7 +20,7 @@
 
 Offsuit Pilot reads the table of the poker app [Offsuit](https://apps.apple.com/app/id6446099491), asks a self-taught poker model what to do, and touches the screen like a finger would. It plays the app's own bots, with play chips.
 
-- **Quick.** It reads the whole screen in about 20 milliseconds. Before the flop it usually touches the screen 0.02 to 0.3 seconds after its turn comes.
+- **Quick.** It reads the whole screen in under 20 milliseconds. Before the flop it usually touches the screen 0.02 to 0.3 seconds after its turn comes.
 - **A real poker model.** [Sharingan](https://github.com/markokraemer/poker-sharingan) learned by playing against itself. On the turn and river it solves the hand live, on your Mac.
 - **Yours to set.** Any of Offsuit's eight stakes, five models or your own, thinking time, videos and more.
 - **Shows its thinking.** The table, the odds of every move and the timing, live in your terminal.
@@ -145,12 +145,12 @@ On an iPhone 16 Pro with iOS 27.0.1 and a Mac with 24 GB of memory. "Time to tou
 
 | What | Version 0.1, Python | Now, Rust |
 | --- | --- | --- |
-| Reading a whole screen of labels | 55 ms | **17 to 20 ms** |
+| Reading the labels of Offsuit's home screen | 55 ms | **13 to 19 ms** |
 | Connecting to the phone | not measured | 0.09 s |
 | Time to touch, folds and calls before the flop | 0.14 s (28 turns, without Jev) | **0.08 s** (14 turns, with Jev), from 0.02 to 0.31 s |
 | Time to touch after the flop, or for a raise | 0.07 to 1.7 s (9 turns) | not measured at a real table yet |
 
-These are middle values of small samples, not a benchmark. The reading times are of Offsuit's own screens. What is left of the time to touch is mostly the app: it shows the buttons before it shows what the last bot did.
+These are middle values of small samples, not a benchmark. The reading times are the middle values of several rounds of 100 readings. What is left of the time to touch is mostly the app: it shows the buttons before it shows what the last bot did.
 
 [More about each part](docs/how-it-works.md)
 

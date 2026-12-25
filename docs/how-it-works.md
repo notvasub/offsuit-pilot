@@ -12,13 +12,13 @@ One turn, from the screen to the touch:
 
 Tools usually subscribe to the accessibility service and wait for the phone to push a whole screen, which takes 1 to 2.5 seconds. This one keeps the connection open and sends its own requests: which element is under this point, which app does it belong to, what are its children.
 
-A whole screen would still take one round trip for each level of the tree. So it asks about every element that was there last time in the same go, and then only about the new ones. That brings a reading down to one or two round trips, 17 to 20 ms on an iPhone 16 Pro.
+A whole screen would still take one round trip for each level of the tree. So it asks about every element that was there last time in the same go, and then only about the new ones. That brings a reading down to one or two round trips: 13 to 19 ms for Offsuit's home screen, on an iPhone 16 Pro.
 
 The link itself is a private network over the cable, from the [idevice](https://github.com/jkcoxson/idevice) library. Large packets get lost on it, so they are kept under 4 KB.
 
 ## Reading the cards: `cards.rs`
 
-The app draws every card in the same place and in the same font. So nothing has to be recognised in general: each rank is compared with a stored shape, and the suit is told by its colour and outline. It needs no text recognition and no model, and takes about 5 ms on top of the screenshot, which takes the phone about 170.
+The app draws every card in the same place and in the same font. So nothing has to be recognised in general: each rank is compared with a stored shape, and the suit is told by its colour and outline. It needs no text recognition and no model, and takes a few milliseconds on top of the screenshot, which takes the phone about 200.
 
 The price is that the places are only known for one screen size, 402 x 874 points.
 

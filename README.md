@@ -88,6 +88,10 @@ offsuit-pilot settings stakes 5/10         # changes one for good
 offsuit-pilot play --stakes 50/100 -n 25   # changes them for one game
 ```
 
+<p align="center">
+  <img alt="The settings page: a list of all settings, changed with the arrow keys" src="docs/media/settings.svg" width="700">
+</p>
+
 **Jev** is on by default and needs an [OpenCode Go](https://opencode.ai) key. If you are signed in to OpenCode, it is found by itself; otherwise set `OPENCODE_API_KEY`. Without a key everything works, only without Jev.
 
 **The bigger models** are downloads of 125 to 187 GB. Only `small` has been tried in this program.
@@ -102,6 +106,10 @@ offsuit-pilot improve "show how often I win when I see a flop"
 2. [Claude Code](https://claude.com/claude-code) opens there with your request, and with instructions on how the program works and what must never change.
 3. When you leave Claude, the new version is built and has to pass every test. The safety tests are the ones from the version you already have, so a change cannot quietly weaken them.
 4. Only then does it ask whether to replace your version. `offsuit-pilot rollback` brings the old one back.
+
+<p align="center">
+  <img alt="The improve page, with a field for what should change" src="docs/media/improve.svg" width="700">
+</p>
 
 If others could use it too, open a pull request from that branch. You need Claude Code, [Rust](https://rustup.rs) and Git for this.
 

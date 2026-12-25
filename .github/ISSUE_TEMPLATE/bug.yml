@@ -1,0 +1,23 @@
+name: Something does not work
+description: Setup fails, or the bot does the wrong thing
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: Paste what the terminal showed. Remove anything private, such as your phone's name or identifier.
+    validations:
+      required: true
+  - type: textarea
+    id: doctor
+    attributes:
+      label: Output of `offsuit-pilot doctor`
+      render: text
+    validations:
+      required: true
+  - type: input
+    id: phone
+    attributes:
+      label: iPhone model, iOS version and macOS version
+    validations:
+      required: true

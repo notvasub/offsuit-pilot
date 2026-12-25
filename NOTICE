@@ -1,0 +1,17 @@
+Offsuit Pilot
+Copyright 2026 notvasub
+Licensed under the GNU General Public License, version 3 or later.
+
+It downloads or depends on these projects, which keep their own licences. None of their code or files is in this
+repository:
+
+* Sharingan by Marko Kraemer: the poker model and its server. Apache License 2.0.
+  https://github.com/markokraemer/poker-sharingan
+  https://huggingface.co/markokraemer/sharingan-1
+* pymobiledevice3 by doronz88 and contributors: talks to the iPhone. GPL-3.0-or-later.
+  https://github.com/doronz88/pymobiledevice3
+
+The request formats in src/offsuit_pilot/axlive.py were checked against the protocol notes of AXe (MIT).
+https://github.com/cameroncooke/AXe
+
+Offsuit is an app by its own makers. This project is not connected to them, to Apple, or to the makers of Sharingan.

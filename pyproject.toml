@@ -1,0 +1,49 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "offsuit-pilot"
+version = "0.1.0"
+description = "A poker AI that plays on a real iPhone over a USB cable. No jailbreak, and no app to install on the phone."
+readme = "README.md"
+requires-python = ">=3.11"
+license = "GPL-3.0-or-later"
+license-files = ["LICENSE", "NOTICE"]
+keywords = ["iphone", "automation", "accessibility", "poker", "agent"]
+classifiers = [
+  "Development Status :: 3 - Alpha",
+  "Environment :: Console",
+  "Operating System :: MacOS :: MacOS X",
+  "Programming Language :: Python :: 3",
+]
+dependencies = [
+  "pymobiledevice3==11.83.2", # uses its iOS 27 services directly, so the version is fixed on purpose
+  "numpy>=2",
+  "pillow>=11",
+  "rich>=14",
+]
+
+[project.scripts]
+offsuit-pilot = "offsuit_pilot.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/notvasub/offsuit-pilot"
+Issues = "https://github.com/notvasub/offsuit-pilot/issues"
+
+[dependency-groups]
+dev = ["pytest>=8", "ruff>=0.12"]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/offsuit_pilot"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]
+ignore = ["B008", "B905", "E501", "E731", "E741", "UP031"]

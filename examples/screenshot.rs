@@ -82,7 +82,7 @@ fn game() -> Vec<Event> {
             hole: cards(hole),
             board: cards(board),
             price,
-            pot: 120,
+            pot: 180,
             by: if board.is_empty() { By::Table } else { By::Search },
             wanted: did,
             did,

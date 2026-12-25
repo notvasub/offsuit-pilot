@@ -36,6 +36,13 @@ def move(d: dict) -> str:
     return f"call {d['price']}" if d["did"] == "call" else d["did"]
 
 
+def option(name: str, d: dict) -> str:
+    """One of the moves in the odds, in the same words. The model counts a call from zero, Offsuit what is missing."""
+    if name.startswith("call"):
+        return f"call {d['price']}"
+    return name.replace("raise", "bet") if opens(d) else name
+
+
 def opens(d: dict) -> bool:
     return bool(d["board"]) and not d["price"]
 
@@ -79,6 +86,9 @@ class Display:
     def on_acted(self, **facts):
         self.now = facts
 
+    def on_lost(self, **facts):
+        """Only for the log: what is needed to find out why."""
+
     def on_note(self, text):
         self.notes.append(text)
 
@@ -107,7 +117,7 @@ class Display:
         head.append(move(d).capitalize(), style="bold green")
         yield head
         for name, share in sorted(d["odds"].items(), key=lambda o: -o[1])[:5]:
-            name = name.replace("raise", "bet") if opens(d) else name
+            name = option(name, d)
             yield Text(f"  {name:<11} {'█' * round(share * 28):<28} {share:>4.0%}", style="cyan")
         ready = "ready before your turn" if d["ahead"] else f"{d['model_ms']} ms to decide"
         yield Text(f"{BY[d['by']]}, {ready}", style="dim")

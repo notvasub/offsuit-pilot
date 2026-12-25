@@ -26,6 +26,13 @@ The bots can act faster than the screen can be read, so moves are missed. The tr
 
 `tests/test_tracker.py` plays 12,000 random hands in a simulator that hides up to 30% of the readings. The rebuilt history has to be right, or be reported as lost.
 
+Two things that Offsuit does are easy to trip over:
+
+- The pot is counted up chip by chip, so it is only believed once it has stopped changing.
+- A bot that goes broke sits out the next hand, although new chips appear next to its name while that hand is played.
+
+When it does get lost, the last 20 readings go into the log of the run, so that the reason can be found.
+
 ## Deciding: `engine.py`
 
 [Sharingan](https://github.com/markokraemer/poker-sharingan) by Marko Kraemer is an open reproduction of Pluribus, the first AI to beat professionals at six-player no-limit hold'em. It learned by playing against itself, and it is not a language model.

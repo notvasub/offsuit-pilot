@@ -3,6 +3,7 @@
 import asyncio
 import contextlib
 import time
+import uuid
 from pathlib import Path
 
 from pymobiledevice3 import exceptions as errors
@@ -21,7 +22,7 @@ from pymobiledevice3.services.mobile_image_mounter import MobileImageMounterServ
 from pymobiledevice3.usbmux import list_devices
 
 from offsuit_pilot.axlive import FRAME, LABEL, LiveTree
-from offsuit_pilot.config import Problem
+from offsuit_pilot.config import HOME, Problem
 
 APP = "com.offsuit.offline"
 SIZE = (402, 874)  # the screen in points; the table's layout is only known for this size
@@ -159,7 +160,7 @@ class Phone:
                 away += 1
                 if away > 4:
                     raise Problem("Offsuit is no longer in front, so I stopped.")
-                await asyncio.sleep(0.1)
+                await asyncio.sleep(0.1 if away == 1 else 1.3)  # a short interruption need not end the game
                 continue
             boxes = [
                 (str(n["values"].get(LABEL) or ""), [round(v) for v in n["values"].get(FRAME) or [0] * 4], n["element"])
@@ -219,26 +220,46 @@ class Recorder:
 
     def __init__(self, rsd, folder: Path, tell):
         self.rsd, self.folder, self.tell, self.running = rsd, folder, tell, None
+        # The phone goes on recording for two hours if nobody stops it, and only the identifier can stop it.
+        self.reminder = HOME / "recording"
 
     async def __aenter__(self):
+        with contextlib.suppress(OSError, ValueError, errors.PyMobileDevice3Exception):
+            left_over = uuid.UUID(self.reminder.read_text())
+            async with ScreenCaptureService(self.rsd) as camera:
+                await camera.cancel_screen_recording(left_over)
+            self.reminder.unlink()
         return self
 
     async def start(self, hand: int) -> None:
         # A new connection each time: the phone does not send a second video over the same one.
         camera = await ScreenCaptureService(self.rsd).__aenter__()
-        self.running = hand, camera, await camera.start_screen_recording(codec="h264")
+        try:
+            video_id = await camera.start_screen_recording(codec="h264")
+        except errors.PyMobileDevice3Exception as error:
+            await camera.__aexit__(None, None, None)
+            busy = "already in progress" in str(error)
+            why = "the phone is recording already; restarting it ends that" if busy else type(error).__name__
+            self.tell("note", text=f"This hand is not filmed ({why}).")
+            return
+        self.running = hand, camera, video_id
+        self.reminder.write_text(str(video_id))
         self.tell("recording", hand=hand)
 
-    async def stop(self) -> None:
+    async def stop(self, keep: bool = True) -> None:
         if not self.running:
             return
         (hand, camera, video_id), self.running = self.running, None
         try:
             async with asyncio.timeout(60):
-                video = await camera.stop_screen_recording(video_id)
-                with open(self.folder / f"hand-{hand:02}.mp4", "wb") as f:
-                    async for chunk in video.generator:
-                        f.write(chunk)
+                if keep:
+                    video = await camera.stop_screen_recording(video_id)
+                    with open(self.folder / f"hand-{hand:02}.mp4", "wb") as f:
+                        async for chunk in video.generator:
+                            f.write(chunk)
+                else:
+                    await camera.cancel_screen_recording(video_id)
+            self.reminder.unlink(missing_ok=True)
         except (errors.PyMobileDevice3Exception, OSError, TimeoutError) as error:
             self.tell("note", text=f"The video of hand {hand} could not be saved ({type(error).__name__}).")
         finally:
@@ -246,8 +267,4 @@ class Recorder:
                 await asyncio.wait_for(camera.__aexit__(None, None, None), 5)
 
     async def __aexit__(self, wrong, *a):
-        if wrong and self.running:  # another app may be in front, so this video is not kept
-            (_, camera, _), self.running = self.running, None
-            with contextlib.suppress(Exception):
-                await asyncio.wait_for(camera.__aexit__(None, None, None), 5)
-        await self.stop()
+        await self.stop(keep=not wrong)  # if something went wrong, another app may be in front

@@ -190,7 +190,7 @@ def play(options) -> None:
 
 def uninstall(options) -> None:
     """Removes everything the setup made. Files given with --model and --tables stay where they are."""
-    mine = [HOME / name for name in ("models", "rust", "src", "logs", "runs", "build.log", "config.json")]
+    mine = [HOME / name for name in ("models", "rust", "src", "logs", "runs", "build.log", "config.json", "recording")]
     own = [Path(p) for p in (load().get("model"), load().get("tables")) if p]
     if any(p.is_relative_to(folder.resolve()) for p in own for folder in mine):
         raise Problem(f"Your own copy of the model is inside {HOME}. Move it somewhere else first.")

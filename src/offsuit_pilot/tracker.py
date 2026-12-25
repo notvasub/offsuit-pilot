@@ -32,6 +32,8 @@ class Hand:
     def __init__(self, bets, seats=range(6)):
         """bets: the first bets shown, by bot seat. The seats holding 1 and 2 are the blinds; a missing one is me."""
         seats = sorted(seats)
+        if len(seats) < 3:
+            raise Lost("fewer than three players")
         small = next((s for s, v in bets.items() if v == 1), None)
         big = next((s for s, v in bets.items() if v == 2), None)
         if small is None and big is None:
@@ -147,10 +149,14 @@ class Hand:
             moves = dict(zip(left, how))
             if any(c and (not cost[s] or s in folded) for s, c in moves.items()):
                 continue
-            if any(s in base and s in stacks and (stacks[s] < base[s]) != bool(c) for s, c in moves.items()):
-                continue
             if sum(cost[s] for s, c in moves.items() if c) == extra:
                 fits.append(moves)
+        if len(fits) > 1:  # the callers' stacks went down, and the others' did not
+            fits = [
+                moves
+                for moves in fits
+                if all(s in base and s in stacks and (stacks[s] < base[s]) == bool(c) for s, c in moves.items())
+            ]
         if len(fits) != 1:
             raise Lost(f"{len(fits)} ways to explain the pot")
         for s, c in fits[0].items():

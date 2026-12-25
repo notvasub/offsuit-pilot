@@ -5,6 +5,7 @@ are ready before the buttons appear, and the time that is left is reading the sc
 """
 
 import asyncio
+import collections
 import json
 import time
 import zlib
@@ -19,6 +20,8 @@ from offsuit_pilot.tracker import ME, Hand, Lost, deal
 
 BOARD_CARDS = (0, 3, 4, 5)  # by street
 STUCK = 90  # seconds without progress before giving up
+COUNTING = 0.3  # seconds that the pot must stay the same: Offsuit counts it up chip by chip
+DOUBT = 0.7  # seconds that the table may contradict the notes, for example while a label is missing
 
 
 class Player:
@@ -28,6 +31,7 @@ class Player:
         self.pool = ThreadPoolExecutor(12)
         self.answers, self.picks = {}, {}
         self.hand, self.hole, self.board, self.blinds, self.last = None, None, [], None, View()
+        self.pot, self.doubt, self.readings = (0, 0.0), None, collections.deque(maxlen=20)
 
     # ------------------------------------------------------------ asking ahead
 
@@ -51,8 +55,8 @@ class Player:
         if not hand or not self.hole or len(self.board) != BOARD_CARDS[hand.street]:
             return
         for future in hand.futures():
-            calls = {s: future.put[s] - hand.put[s] for s in v.stacks}  # still in the stacks that are shown now
-            answer = self.ask(future, {**{s: chips - calls[s] for s, chips in v.stacks.items()}, ME: v.stack})
+            calls = {s: future.put[s] - hand.put[s] for s in hand.seats}  # still in the stacks that are shown now
+            answer = self.ask(future, {**{s: v.stacks[s] - calls[s] for s in hand.seats if s != ME}, ME: v.stack})
             if self.use_jev and not hasattr(answer, "followed"):
                 answer.followed = True
                 answer.add_done_callback(lambda a, price=future.price(): self.pick_ahead(a, price))
@@ -119,7 +123,8 @@ class Player:
                     await self.film.start(len(log) + 1)
                 if v.next_hand:
                     await self.phone.press(v.next_hand)
-                v = await self.new_deal()
+                # Bots without chips sit out the next hand, although new chips appear next to their names during it.
+                v = await self.new_deal({seat for seat, chips in v.stacks.items() if not chips})
                 log.append({"hand": len(log) + 1, "start": stack, "turns": []})
                 self.tell("hand_start", hand=len(log), stack=log[-1]["start"], names=v.names)
                 await self.play_hand(log[-1], watcher)
@@ -136,10 +141,12 @@ class Player:
                 return v
         raise Problem("The table has not moved for a while, so I stopped. Nothing is running any more.")
 
-    async def new_deal(self) -> View:
+    async def new_deal(self, broke: set) -> View:
         """Waits for the blinds and starts following the hand."""
         self.hand, self.hole, self.board = None, None, []
         self.answers.clear()
+        self.readings.clear()
+        self.pot, self.doubt = (0, 0.0), None
         start = time.monotonic()
         while time.monotonic() - start < STUCK:
             v = view((await self.phone.read())[0])
@@ -148,11 +155,14 @@ class Player:
         else:
             raise Problem("No cards were dealt, so I stopped.")
         self.last = v
+        broke -= set(v.bets)
         try:
-            self.hand = Hand(v.bets)
+            self.hand = Hand(v.bets, set(range(6)) - broke)
         except Lost:  # a blind's label can be missing for a moment; the blinds move one seat every hand
-            self.hand = deal(self.blinds, v.bets)
-        if self.hand:
+            self.hand = None if broke else deal(self.blinds, v.bets)
+        if broke:  # who gets the next blinds is not certain then
+            self.blinds = None
+        elif self.hand:
             self.blinds = self.hand.order[:2]
         elif self.blinds:
             self.blinds = [(seat + 1) % 6 for seat in self.blinds]
@@ -213,20 +223,31 @@ class Player:
         return False
 
     def follow(self, v: View, log: dict) -> None:
-        hand = self.hand
-        if not hand or ME not in hand.live:
+        hand, now = self.hand, time.monotonic()
+        if v.pot != self.pot[0]:
+            self.pot = v.pot, now
+        reading = [v.bets, v.stacks, sorted(v.folded), v.pot, v.mine]
+        if not self.readings or self.readings[-1] != reading:
+            self.readings.append(reading)
+        if not hand or ME not in hand.live or (not v.bets and now - self.pot[1] < COUNTING):
             return
         before = len(hand.hist)
         try:
-            hand.see(v.bets, v.stacks, v.folded, v.pot, v.mine)
+            hand.copy().see(v.bets, v.stacks, v.folded, v.pot, v.mine)  # on a copy, because it can fail halfway
         except Lost as error:
-            self.lose_track(str(error), log)
+            self.doubt = self.doubt or now
+            if now - self.doubt > DOUBT:
+                self.lose_track(str(error), log)
             return
+        self.doubt = None
+        hand.see(v.bets, v.stacks, v.folded, v.pot, v.mine)
         if len(hand.hist) != before:
             self.look_ahead()
 
     def lose_track(self, why: str, log: dict) -> None:
+        moves = self.hand.hist
         self.hand, log["lost"] = None, why
+        self.tell("lost", why=why, moves=moves, readings=list(self.readings))
         self.tell("note", text=f"I lost track of the betting in this hand ({why}), so I will only check or fold.")
 
     def apply(self, hand: Hand, did: str, to, v: View) -> None:

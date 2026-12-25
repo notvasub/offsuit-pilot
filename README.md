@@ -13,12 +13,12 @@
 </p>
 
 <p align="center">
-  <img alt="The phone on the left plays a hand by itself. On the right, the odds the AI gave each move." src="docs/media/demo.gif" width="860">
+  <img alt="The phone on the left plays ace-queen by itself: it calls twice, then folds to a bet on the flop. On the right are the odds the AI gave each move." src="docs/media/demo.gif" width="860">
 </p>
 
 Offsuit Pilot reads the table of the poker app [Offsuit](https://apps.apple.com/app/id6446099491), asks a self-taught poker model what to do, and touches the screen like a finger would. It plays the app's own bots, with play chips.
 
-- **Quick.** Before the flop it folds or calls 0.06 to 0.36 seconds after its turn comes. A whole screen is read in about 0.08 seconds.
+- **Quick.** Before the flop it folds or calls 0.06 to 0.34 seconds after its turn comes. A whole screen is read in about 0.08 seconds.
 - **A real poker model.** [Sharingan](https://github.com/markokraemer/poker-sharingan) learned by playing against itself. On the turn and river it solves the hand live, on your Mac.
 - **Follows every bet.** It rebuilds the whole betting history from what is on the screen, and says so when it cannot.
 - **Shows its thinking.** The terminal shows the odds of every move, and `--record` saves videos made by the phone itself.
@@ -106,11 +106,11 @@ On an iPhone 16 Pro with iOS 27.0.1 and a Mac with 24 GB of memory. "Time to tou
 | --- | --- | --- |
 | Reading a whole screen of labels | 0.07 to 0.10 s | ten Settings pages, 25 reads each, middle value for each page |
 | The same, waiting for the phone to send it | 1.2 s | the same pages, once each |
-| Time to touch, folds and calls before the flop | **0.19 s**, from 0.06 to 0.36 s | middle value of 21 turns at the bot table |
-| Time to touch, checks, calls and folds after the flop | 0.06 to 1.4 s | 6 turns, some of them solved live |
-| Time to touch, bets and raises | 0.7 to 1.7 s | 4 turns, including the wait for Jev |
+| Time to touch, folds and calls before the flop | **0.14 s**, from 0.06 to 0.34 s | middle value of 28 turns at the bot table |
+| Time to touch, checks, calls and folds after the flop | 0.07 to 1.0 s | 5 turns, some of them solved live |
+| Time to touch, bets and raises | 0.7 to 1.7 s | 4 turns with `--jev`, including the wait for its answers |
 
-All turns were played with `--jev`, which adds time. These are small samples from two sessions, not a benchmark.
+Apart from the bets and raises, everything was played without `--jev`, which adds time. These are small samples from a few sessions, not a benchmark. Turns where it had lost track of the betting are left out.
 
 [More about each part](docs/how-it-works.md)
 

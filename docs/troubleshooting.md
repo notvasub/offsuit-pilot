@@ -13,6 +13,7 @@ Start with `offsuit-pilot doctor`. It checks each part and says what to do.
 | The screen cannot be read | The phone is locked, or iPhone Mirroring is on. Mirroring blocks accessibility, so close it. |
 | Only that size is supported | See [Other iPhones](../README.md#other-iphones). |
 | I lost track of the betting | It checks or folds for the rest of that hand, and starts fresh with the next one. |
+| This hand is not filmed: the phone is recording already | An earlier run was ended by force while it was filming. The next run with `--record` ends that recording. If that fails, restart the phone, or wait: the phone drops it after two hours. |
 | The poker engine stopped at once | Look in `~/.offsuit-pilot/logs/engine.log`. |
 
 ## Where things are

@@ -133,3 +133,14 @@ def test_asking_ahead_does_not_give_the_callers_extra_chips():
     for future in h.futures():
         now = {s: chips - (future.put[s] - h.put[s]) for s, chips in stacks.items()}
         assert {p["stack_start"] for p in future.request(["Ah", "As"], [], now | {ME: 188}, 1)["players"]} == {200}
+
+
+def test_bots_without_chips_are_left_out():
+    # Seats 1 and 4 went broke: 3 posts the small blind, I post the big one, 0 raises, 2 and 3 fold.
+    h = Hand({3: 1}, {0, 2, 3, 5})
+    stacks = {0: 194, 1: 200, 2: 199, 3: 540, 4: 200}
+    h.see({0: 6, 3: 1}, stacks, {2}, 0, False)
+    h.see({0: 6, 3: 1}, stacks, {3}, 0, True)
+    assert h.hist == [[0, "raise", 6], [2, "fold"], [3, "fold"]] and h.turn == ME and h.price() == 4
+    asked = h.request(["3h", "4d"], [], {**stacks, ME: 198}, 1)
+    assert [p["seat"] for p in asked["players"]] == [0, 2, 3, 5] and asked["button_seat"] == 2

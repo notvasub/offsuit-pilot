@@ -14,7 +14,7 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont
 
-from offsuit_pilot.display import move, opens
+from offsuit_pilot.display import move, option
 
 W, H = 1920, 1080
 BACK, INK, SOFT, LINE, RED, GREEN = "#0b0f0d", "#f4f6f3", "#8b958e", "#1f2823", "#ff5a4f", "#5fe08a"
@@ -73,7 +73,7 @@ def panel(state) -> Image.Image:
         d.text((LEFT, 452), move(e).capitalize(), font=font(88, "Bold"), fill=INK)
         y = 580
         for name, share in sorted(e["odds"].items(), key=lambda o: -o[1])[:4]:
-            name = name.replace("raise", "bet") if opens(e) else name
+            name = option(name, e)
             d.text((LEFT, y + 20), name.capitalize(), font=font(32, "Medium"), fill=INK, anchor="lm")
             d.rounded_rectangle((LEFT + 190, y + 4, LEFT + 790, y + 36), 8, fill=LINE)
             d.rounded_rectangle((LEFT + 190, y + 4, LEFT + 190 + max(16, 600 * share), y + 36), 8, fill=GREEN)

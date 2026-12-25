@@ -119,7 +119,7 @@ class Hand:
                 return
             shown = bets.get(p, 0)
             if not any(bets.values()) and pot > self.paid and any(self.put.values()):
-                self.collected(pot, stacks)
+                self.collected(pot, stacks, folded)
                 continue
             if shown > self.put[p]:
                 broke = stacks.get(p) == 0
@@ -133,44 +133,47 @@ class Hand:
                 continue
             return
 
-    def collected(self, pot, stacks):
+    def collected(self, pot, stacks, folded):
         """The chips went to the pot before the last answers were seen: find the folds and calls that add up."""
         extra = pot - self.paid - sum(self.put.values())
-        left = [s for s in self.queue]
+        left = list(self.queue)
         if ME in left:
             raise Lost("round ended before my turn")
+        # What each of them had behind before answering, and so what a call costs them.
+        base = {s: self.start(s) - self.total[s] - self.put[s] for s in left if self.began[s]}
+        cost = {s: min(self.cur - self.put[s], base.get(s, self.cur)) for s in left}
         fits = []
         for how in itertools.product((0, 1), repeat=len(left)):
-            if any(c and self.cur == self.put[s] for s, c in zip(left, how)):
-                continue  # nothing to call: only a check
-            cost = sum(
-                min(self.cur - self.put[s], stacks.get(s, 0) + self.cur - self.put[s]) for s, c in zip(left, how) if c
-            )
-            if cost == extra:
-                fits.append(how)
-        if len(fits) > 1:  # the callers' stacks went down
-            base = {s: self.began[s].most_common(1)[0][0] - self.total[s] - self.put[s] for s in left if self.began[s]}
-            fits = [
-                f
-                for f in fits
-                if all(
-                    s in base and (stacks.get(s, 0) < base[s]) == bool(c and self.cur > self.put[s])
-                    for s, c in zip(left, f)
-                )
-            ]
+            moves = dict(zip(left, how))
+            if any(c and (not cost[s] or s in folded) for s, c in moves.items()):
+                continue
+            if any(s in base and s in stacks and (stacks[s] < base[s]) != bool(c) for s, c in moves.items()):
+                continue
+            if sum(cost[s] for s, c in moves.items() if c) == extra:
+                fits.append(moves)
         if len(fits) != 1:
             raise Lost(f"{len(fits)} ways to explain the pot")
-        for s, c in zip(left, fits[0]):
+        for s, c in fits[0].items():
             if c and stacks.get(s) == 0:
                 self.allin.add(s)
-            self.apply(s, ("call" if self.cur > self.put[s] else "check") if c or self.cur == self.put[s] else "fold")
+            if c:
+                self.apply(s, "call", self.put[s] + cost[s])
+            else:
+                self.apply(s, "check" if self.cur == self.put[s] else "fold")
+
+    def start(self, seat):
+        """The stack this seat began the hand with: the value that was read most often."""
+        return self.began[seat].most_common(1)[0][0]
 
     def price(self):
         return self.cur - self.put[ME]
 
     def request(self, hole, board, stacks, seed):
         """The question for the poker model. stacks: the chips everyone has behind now."""
-        have = {s: max(stacks.get(s, 0) + self.total[s] + self.put[s], 1) for s in self.seats}
+        have = {
+            s: self.start(s) if self.began[s] else max(stacks.get(s, 0) + self.total[s] + self.put[s], 1)
+            for s in self.seats
+        }
         history = []
         for seat, kind, *to in self.hist:
             if kind == "raise" and to[0] >= have[seat]:

@@ -1,8 +1,8 @@
 """Puts a recorded run next to what the bot was thinking, as one video.
 
-    python tools/make_video.py RUN.jsonl PHONE.mp4 OUT.mp4 --hands 1 --speed 1 [--gif OUT.gif]
+    python tools/make_video.py RUN.jsonl FOLDER OUT.mp4 --hand 1 [--speed 1] [--gif OUT.gif]
 
-RUN.jsonl is the log of `offsuit-pilot play --record PHONE.mp4`. Needs ffmpeg and a Mac's fonts. The phone's status bar
+RUN.jsonl is the log of `offsuit-pilot play --record FOLDER`. Needs ffmpeg and a Mac's fonts. The phone's status bar
 is cut off, because it shows things like the time and the app that was open before.
 """
 
@@ -13,6 +13,8 @@ import tempfile
 from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont
+
+from offsuit_pilot.display import move, opens
 
 W, H = 1920, 1080
 BACK, INK, SOFT, LINE, RED, GREEN = "#0b0f0d", "#f4f6f3", "#8b958e", "#1f2823", "#ff5a4f", "#5fe08a"
@@ -50,10 +52,6 @@ def draw_card(d, x, y, name, scale=1.0):
     return x + w + round(12 * scale)
 
 
-def move(e):
-    return {"raise": f"Raise to {e['to']}", "call": f"Call {e['price']}"}.get(e["did"], e["did"].capitalize())
-
-
 def panel(state) -> Image.Image:
     im = Image.new("RGB", (W, H), BACK)
     d = ImageDraw.Draw(im)
@@ -72,9 +70,10 @@ def panel(state) -> Image.Image:
     e = state["move"]
     if e:
         d.text((LEFT, 416), STREETS[len(e["board"])], font=font(30), fill=SOFT)
-        d.text((LEFT, 452), move(e), font=font(88, "Bold"), fill=INK)
+        d.text((LEFT, 452), move(e).capitalize(), font=font(88, "Bold"), fill=INK)
         y = 580
         for name, share in sorted(e["odds"].items(), key=lambda o: -o[1])[:4]:
+            name = name.replace("raise", "bet") if opens(e) else name
             d.text((LEFT, y + 20), name.capitalize(), font=font(32, "Medium"), fill=INK, anchor="lm")
             d.rounded_rectangle((LEFT + 190, y + 4, LEFT + 790, y + 36), 8, fill=LINE)
             d.rounded_rectangle((LEFT + 190, y + 4, LEFT + 190 + max(16, 600 * share), y + 36), 8, fill=GREEN)
@@ -106,7 +105,7 @@ def states(events, start, end):
         if e["kind"] == "hand_start":
             now = {"hole": [], "board": [], "move": None, "result": None}
         elif e["kind"] == "cards":
-            now = {**now, "hole": e["hole"], "board": e["board"]}
+            now = {**now, "hole": e["hole"], "board": e["board"], "move": None}
         elif e["kind"] == "acted":
             now = {**now, "move": e}
         elif e["kind"] == "hand_end":
@@ -118,21 +117,21 @@ def states(events, start, end):
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("run", type=Path)
-    p.add_argument("phone", type=Path)
+    p.add_argument("videos", type=Path)
     p.add_argument("out", type=Path)
-    p.add_argument("--hands", type=int, nargs="+", required=True, help="hands that follow each other")
+    p.add_argument("--hand", type=int, required=True)
     p.add_argument("--speed", type=float, default=1.0)
     p.add_argument("--gif", type=Path)
-    p.add_argument("--tail", type=float, default=2.5, help="seconds to keep after the last hand")
+    p.add_argument("--tail", type=float, default=1.4, help="seconds to keep after the hand")
     a = p.parse_args()
+    phone = a.videos / f"hand-{a.hand:02}.mp4"
     events = [json.loads(line) for line in a.run.read_text().splitlines()]
-    zero = next(e["at"] for e in events if e["kind"] == "recording")
+    zero = next(e["at"] for e in events if e["kind"] == "recording" and e["hand"] == a.hand)
     for e in events:
         e["t"] = e["at"] - zero
-    start = next(e["t"] for e in events if e["kind"] == "hand_start" and e["hand"] == a.hands[0]) - 0.8
-    end = next(e["t"] for e in events if e["kind"] == "hand_end" and e["hand"] == a.hands[-1]) + a.tail
-    later = [e["t"] for e in events if e["kind"] == "hand_start" and e["hand"] == a.hands[-1] + 1]
-    end = min([end, *[t - 0.9 for t in later]])
+    start = next(e["t"] for e in events if e["kind"] == "hand_start" and e["hand"] == a.hand) - 0.8
+    start = max(start, 0)
+    end = next(e["t"] for e in events if e["kind"] == "hand_end" and e["hand"] == a.hand) + a.tail
     shown = states(events, start, end)
     with tempfile.TemporaryDirectory() as folder:
         folder, lines = Path(folder), []
@@ -157,7 +156,7 @@ def main():
         )
         ffmpeg = ["ffmpeg", "-v", "error", "-y"]
         inputs = ["-f", "concat", "-safe", "0", "-i", folder / "list.txt"]
-        inputs += ["-ss", f"{start:.3f}", "-t", f"{end - start:.3f}", "-i", a.phone]
+        inputs += ["-ss", f"{start:.3f}", "-t", f"{end - start:.3f}", "-i", phone]
         inputs += ["-loop", "1", "-i", folder / "mask.png", "-loop", "1", "-i", folder / "frame.png"]
         output = ["-t", f"{(end - start) / a.speed:.3f}", "-c:v", "libx264", "-preset", "medium", "-crf", "19"]
         output += ["-pix_fmt", "yuv420p", "-r", "60", "-movflags", "+faststart", "-map_metadata", "-1", a.out]

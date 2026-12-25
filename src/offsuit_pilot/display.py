@@ -29,8 +29,15 @@ def cards(names) -> Text:
     return Text(" ").join(card(n) for n in names) if names else Text("·", style="dim")
 
 
-def move(act: str, to=None, price=0) -> str:
-    return {"raise": f"raise to {to}", "call": f"call {price}"}.get(act, act)
+def move(d: dict) -> str:
+    """A decision in poker words: the first chips of a round are a bet, not a raise."""
+    if d["did"] == "raise":
+        return f"bet {d['to']}" if opens(d) else f"raise to {d['to']}"
+    return f"call {d['price']}" if d["did"] == "call" else d["did"]
+
+
+def opens(d: dict) -> bool:
+    return bool(d["board"]) and not d["price"]
 
 
 class Display:
@@ -58,6 +65,9 @@ class Display:
         getattr(self, "on_" + kind)(**facts)
         self.live.update(self.render())
 
+    def on_recording(self, hand):
+        """Only for the log: when the video of this hand began."""
+
     def on_hand_start(self, hand, stack, names):
         self.hand, self.stack = hand, stack
         self.first = stack if self.first is None else self.first
@@ -74,7 +84,7 @@ class Display:
 
     def on_hand_end(self, hand, start, end):
         self.stack = end
-        last = move(self.now["did"], self.now["to"], self.now["price"]) if self.now else "no decision"
+        last = move(self.now) if self.now else "no decision"
         self.past.append((hand, self.hole, self.board, last, end - start))
 
     def render(self) -> Group:
@@ -94,9 +104,10 @@ class Display:
 
     def decision(self, d):
         head = Text(f"{STREETS.get(len(d['board']), '')}: ", style="dim")
-        head.append(move(d["did"], d["to"], d["price"]).capitalize(), style="bold green")
+        head.append(move(d).capitalize(), style="bold green")
         yield head
         for name, share in sorted(d["odds"].items(), key=lambda o: -o[1])[:5]:
+            name = name.replace("raise", "bet") if opens(d) else name
             yield Text(f"  {name:<11} {'█' * round(share * 28):<28} {share:>4.0%}", style="cyan")
         ready = "ready before your turn" if d["ahead"] else f"{d['model_ms']} ms to decide"
         yield Text(f"{BY[d['by']]}, {ready}", style="dim")

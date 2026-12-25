@@ -35,7 +35,7 @@ def setup(options) -> None:
         console.print("\n[bold]Your iPhone[/]")
         console.print(
             "Connect it with a USB cable and unlock it. This will trust this computer if it is not trusted yet, and load\n"
-            "Apple's developer image, which the phone forgets when it restarts. No app or profile is installed."
+            "Apple's developer image, the same one that Xcode loads. No app or profile is installed."
         )
         if options.yes or Confirm.ask("Go on?", default=True):
             from offsuit_pilot import phone
@@ -124,6 +124,8 @@ def doctor(options) -> None:
             await p.launch()
             await asyncio.sleep(1)
             boxes, ms = await p.read()
+            if not any(label for label, _, _ in boxes):
+                raise Problem(phone.NO_LABELS)
             good(f"Offsuit's labels can be read ({len(boxes)} of them in {ms:.0f} ms)")
             try:
                 cards.table(await p.look())
@@ -147,8 +149,9 @@ def play(options) -> None:
     use_jev = options.jev
     if use_jev and not control.key():
         raise Problem("--jev needs an OpenCode Go key in the environment variable OPENCODE_API_KEY.")
-    if options.record and Path(options.record).exists():
-        raise Problem(f"{options.record} exists already.")
+    folder = Path(options.record).expanduser() if options.record else None
+    if folder and folder.exists() and (not folder.is_dir() or any(folder.iterdir())):
+        raise Problem(f"{folder} exists already. Name a new folder for the videos.")
     from offsuit_pilot import cards, lobby, phone
     from offsuit_pilot.display import Display
     from offsuit_pilot.player import Player
@@ -168,13 +171,13 @@ def play(options) -> None:
                 cards.table(await p.look())
             except ValueError as error:
                 raise Problem(f"This iPhone's {error}. Only that size is supported for now.") from None
-            film = phone.Recording(rsd, options.record) if options.record else contextlib.nullcontext()
-            async with film as filming:
-                await lobby.find_seat(p, agree, console.print)
-                with Display(console, run) as display:
-                    if filming:
-                        display.log.write(f'{{"at": {filming.started}, "kind": "recording"}}\n')
-                    return await Player(p, poker, display.tell, use_jev).play(options.hands)
+            await lobby.find_seat(p, agree, console.print)
+            with Display(console, run) as display:
+                if folder:
+                    folder.mkdir(parents=True, exist_ok=True)
+                filming = phone.Recorder(rsd, folder, display.tell) if folder else contextlib.nullcontext()
+                async with filming as film:
+                    return await Player(p, poker, display.tell, use_jev, film).play(options.hands)
 
     with engine.Engine() as poker:
         hands = asyncio.run(go())
@@ -182,16 +185,23 @@ def play(options) -> None:
     console.print(f"\n{len(hands)} hands played, [bold]{change:+}[/] chips. Your seat is still there.")
     console.print(f"[dim]Log: {run}[/]")
     if options.record:
-        console.print(f"[dim]Video: {options.record}[/]")
+        console.print(f"[dim]Videos: {folder}[/]")
 
 
 def uninstall(options) -> None:
     """Removes everything the setup made. Files given with --model and --tables stay where they are."""
-    if HOME.exists() and (HOME / "config.json").exists():
-        if not options.yes and not Confirm.ask(f"Delete {HOME} and everything in it?", default=False):
+    mine = [HOME / name for name in ("models", "rust", "src", "logs", "runs", "build.log", "config.json")]
+    own = [Path(p) for p in (load().get("model"), load().get("tables")) if p]
+    if any(p.is_relative_to(folder.resolve()) for p in own for folder in mine):
+        raise Problem(f"Your own copy of the model is inside {HOME}. Move it somewhere else first.")
+    if any(p.exists() for p in mine):
+        if not options.yes and not Confirm.ask(f"Delete the model, the engine and the logs in {HOME}?", default=False):
             return
-        shutil.rmtree(HOME)
-        good(f"Deleted {HOME}")
+        for p in mine:
+            shutil.rmtree(p) if p.is_dir() else p.unlink(missing_ok=True)
+        if not any(HOME.iterdir()):
+            HOME.rmdir()
+        good(f"Deleted what the setup put in {HOME}")
     if LAUNCHER.exists():
         LAUNCHER.unlink()
         good(f"Deleted {LAUNCHER}")
@@ -240,7 +250,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.set_defaults(run=doctor)
     p = commands.add_parser("play", help="play hands at Offsuit's bot table")
     p.add_argument("-n", "--hands", type=count, default=10, help="how many hands (default 10)")
-    p.add_argument("--record", metavar="FILE.mp4", help="also save a video of the phone's screen")
+    p.add_argument("--record", metavar="FOLDER", help="also save a video of the phone's screen for each hand")
     p.add_argument("--jev", action="store_true", help="let the Jev model pick each control as well (needs a key)")
     p.add_argument("-y", "--yes", action="store_true", help="do not ask before buying in with play chips")
     p.set_defaults(run=play)

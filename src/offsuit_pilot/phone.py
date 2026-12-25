@@ -3,6 +3,7 @@
 import asyncio
 import contextlib
 import time
+from pathlib import Path
 
 from pymobiledevice3 import exceptions as errors
 from pymobiledevice3.lockdown import create_using_usbmux
@@ -24,6 +25,11 @@ from offsuit_pilot.config import Problem
 
 APP = "com.offsuit.offline"
 SIZE = (402, 874)  # the screen in points; the table's layout is only known for this size
+
+NO_LABELS = (
+    "Offsuit gives no labels, which happens now and then. Close it completely, open it again and run this again. "
+    "If you had a seat at a table, it is gone then."
+)
 
 # Controls that are never pressed, whatever any model says: they spend credits, chips or money, or lead to real people.
 NEVER = ("skip hand", "buy", "cash games", "create an account", "unlock")
@@ -50,6 +56,8 @@ async def prepare(say, pair: bool) -> None:
     except errors.PasscodeRequiredError:
         raise Problem("Unlock the iPhone and run this again.") from None
     try:
+        if not lockdown.paired:
+            raise Problem("This computer is not trusted by the iPhone yet. Unlock it and run: offsuit-pilot setup")
         version = lockdown.product_version
         if int(version.split(".")[0]) < 27:
             raise Problem(f"This iPhone has iOS {version}. iOS 27 or later is needed.")
@@ -107,7 +115,7 @@ class Phone:
     """Reads labels through accessibility, looks at the cards through screenshots, and touches the screen."""
 
     def __init__(self, rsd):
-        self.rsd, self.barred = rsd, []
+        self.rsd, self.barred, self.labelled, self.seen = rsd, [], time.monotonic(), 0.0
 
     async def __aenter__(self):
         self.open = contextlib.AsyncExitStack()
@@ -157,6 +165,11 @@ class Phone:
                 (str(n["values"].get(LABEL) or ""), [round(v) for v in n["values"].get(FRAME) or [0] * 4], n["element"])
                 for n in nodes[1:]
             ]
+            self.seen = time.monotonic()
+            if any(label for label, _, _ in boxes):
+                self.labelled = time.monotonic()
+            elif time.monotonic() - self.labelled > 3:
+                raise Problem(NO_LABELS)
             self.barred = [element for label, _, element in boxes if label.lower().startswith(NEVER)]
             return boxes, times["total"]
 
@@ -169,16 +182,24 @@ class Phone:
             raise RuntimeError("Refused: this control spends credits, chips or money, or leads to real people.")
         await self.live.press(element)
 
+    async def still_there(self) -> None:
+        """A finger touches whatever app is in front, so this looks again if the last look was a while ago."""
+        if time.monotonic() - self.seen > 0.25:
+            await self.read()
+
     async def fold(self) -> None:
         """A finger swipe up on the cards. Offsuit has no other way to fold."""
+        await self.still_there()
         await self.finger.drag(0.3, 0.87, 0.3, 0.55, 10, 0.12)
 
     async def drag(self, x1, y1, x2, y2, seconds=0.35) -> None:
+        await self.still_there()
         w, h = SIZE
         await self.finger.drag(x1 / w, y1 / h, x2 / w, y2 / h, 14, seconds)
 
     async def slide(self, x, to, y) -> None:
         """Moves a slider knob to an exact spot. It goes 40 points too far first: tiny moves do not count as a drag."""
+        await self.still_there()
         w, h = SIZE
         far = to + 40 if to < w / 2 else to - 40
         path = [x + (far - x) * k / 4 for k in range(1, 5)] + [far + (to - far) * k / 5 for k in range(1, 6)] + [to, to]
@@ -190,23 +211,43 @@ class Phone:
         await self.finger.send_digitizer(to / w, y / h, DIGITIZER_EVENT_END)
 
 
-class Recording:
-    """A video of the screen, made by the phone itself, so it costs the player no speed. Leaves nothing on the phone."""
+class Recorder:
+    """Videos of the screen, one for each hand, made by the phone itself, so they cost the player no speed.
 
-    def __init__(self, rsd, path):
-        self.rsd, self.path = rsd, path
+    One long video would be simpler, but the phone can fail to save it, and then everything is lost.
+    """
+
+    def __init__(self, rsd, folder: Path, tell):
+        self.rsd, self.folder, self.tell, self.running = rsd, folder, tell, None
 
     async def __aenter__(self):
-        self.camera = await ScreenCaptureService(self.rsd).__aenter__()
-        self.id = await self.camera.start_screen_recording(codec="h264")
-        self.started = time.time()
         return self
 
-    async def __aexit__(self, *a):
+    async def start(self, hand: int) -> None:
+        # A new connection each time: the phone does not send a second video over the same one.
+        camera = await ScreenCaptureService(self.rsd).__aenter__()
+        self.running = hand, camera, await camera.start_screen_recording(codec="h264")
+        self.tell("recording", hand=hand)
+
+    async def stop(self) -> None:
+        if not self.running:
+            return
+        (hand, camera, video_id), self.running = self.running, None
         try:
-            video = await self.camera.stop_screen_recording(self.id)
-            with open(self.path, "wb") as f:
-                async for chunk in video.generator:
-                    f.write(chunk)
+            async with asyncio.timeout(60):
+                video = await camera.stop_screen_recording(video_id)
+                with open(self.folder / f"hand-{hand:02}.mp4", "wb") as f:
+                    async for chunk in video.generator:
+                        f.write(chunk)
+        except (errors.PyMobileDevice3Exception, OSError, TimeoutError) as error:
+            self.tell("note", text=f"The video of hand {hand} could not be saved ({type(error).__name__}).")
         finally:
-            await self.camera.__aexit__(None, None, None)
+            with contextlib.suppress(Exception):
+                await asyncio.wait_for(camera.__aexit__(None, None, None), 5)
+
+    async def __aexit__(self, wrong, *a):
+        if wrong and self.running:  # another app may be in front, so this video is not kept
+            (_, camera, _), self.running = self.running, None
+            with contextlib.suppress(Exception):
+                await asyncio.wait_for(camera.__aexit__(None, None, None), 5)
+        await self.stop()

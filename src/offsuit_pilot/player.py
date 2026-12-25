@@ -22,9 +22,9 @@ STUCK = 90  # seconds without progress before giving up
 
 
 class Player:
-    def __init__(self, phone: Phone, engine: Engine, tell, use_jev: bool = False):
+    def __init__(self, phone: Phone, engine: Engine, tell, use_jev: bool = False, film=None):
         """tell(kind, **facts) hears about everything that happens; the display and the log are built on it."""
-        self.phone, self.engine, self.tell, self.use_jev = phone, engine, tell, use_jev
+        self.phone, self.engine, self.tell, self.use_jev, self.film = phone, engine, tell, use_jev, film
         self.pool = ThreadPoolExecutor(12)
         self.answers, self.picks = {}, {}
         self.hand, self.hole, self.board, self.blinds, self.last = None, None, [], None, View()
@@ -40,9 +40,7 @@ class Player:
         # The same situation always gets the same random draw, so an answer prepared ahead is the final one.
         seed = zlib.crc32(json.dumps([self.hole, self.board, hand.hist]).encode())
         question = hand.request(self.hole, self.board, stacks, seed)
-        return self.once(
-            self.answers, json.dumps(question["history"] + self.board), lambda: self.engine.decide(question)
-        )
+        return self.once(self.answers, json.dumps(question), lambda: self.engine.decide(question))
 
     def pick(self, want: str, listed: dict):
         return self.once(self.picks, want + json.dumps(listed), lambda: control.jev(want, listed))
@@ -53,7 +51,8 @@ class Player:
         if not hand or not self.hole or len(self.board) != BOARD_CARDS[hand.street]:
             return
         for future in hand.futures():
-            answer = self.ask(future, {**v.stacks, ME: v.stack})
+            calls = {s: future.put[s] - hand.put[s] for s in v.stacks}  # still in the stacks that are shown now
+            answer = self.ask(future, {**{s: chips - calls[s] for s, chips in v.stacks.items()}, ME: v.stack})
             if self.use_jev and not hasattr(answer, "followed"):
                 answer.followed = True
                 answer.add_done_callback(lambda a, price=future.price(): self.pick_ahead(a, price))
@@ -110,9 +109,14 @@ class Player:
                     v = view((await self.phone.read())[0])
                     log[-1]["end"] = v.stack
                     self.tell("hand_end", **{k: log[-1][k] for k in ("hand", "start", "end")})
+                    if self.film:
+                        await asyncio.sleep(1.5)  # so that the end can be seen
+                        await self.film.stop()
                 if len(log) == hands or (log and v.stack <= 0):
                     return log
                 stack = v.stack
+                if self.film:
+                    await self.film.start(len(log) + 1)
                 if v.next_hand:
                     await self.phone.press(v.next_hand)
                 v = await self.new_deal()
@@ -155,7 +159,7 @@ class Player:
         return v
 
     async def play_hand(self, log: dict, watcher) -> None:
-        since, moved, before = None, time.monotonic(), None
+        since, moved, before, missed = None, time.monotonic(), None, 0
         while time.monotonic() - moved < STUCK:
             if watcher.done():
                 watcher.result()
@@ -178,6 +182,13 @@ class Player:
                 continue
             hand = self.hand
             did, to, touched, picks = await self.carry_out(decision, v, boxes)
+            if not await self.landed(v):
+                missed += 1
+                if missed > 1:
+                    raise Problem("Offsuit does not react to my touches, so I stopped. It is your turn.")
+                since = None
+                continue
+            missed = 0
             if hand:
                 self.apply(hand, did, to, v)
             facts = {
@@ -188,10 +199,18 @@ class Player:
             log["turns"].append(facts)
             self.tell("acted", **facts)
             since, moved = None, time.monotonic()
-            for _ in range(12):  # until my buttons are gone
-                if not view((await self.phone.read())[0]).mine:
-                    break
         raise Problem("The table has not moved for a while, so I stopped. Nothing is running any more.")
+
+    async def landed(self, before: View) -> bool:
+        """Whether Offsuit took my move: my buttons go away, or the chips change."""
+        start = time.monotonic()
+        while time.monotonic() - start < 2.5:
+            boxes, _ = await self.phone.read()
+            v = view(boxes)
+            changed = (v.price, v.stack, v.pot) != (before.price, before.stack, before.pot)
+            if v.next_hand or (v.full and not bet_menu(boxes) and (not v.mine or changed)):
+                return True
+        return False
 
     def follow(self, v: View, log: dict) -> None:
         hand = self.hand
@@ -224,7 +243,7 @@ class Player:
         """Returns (decision, whether it was ready before my turn). A decision of None means: read the table again."""
         hand = self.hand
         if hand and hand.turn == ME and hand.settled and self.hole and len(self.board) == BOARD_CARDS[hand.street]:
-            if "Call" in v.buttons and min(hand.price(), v.stack) != v.price:
+            if "Check" not in v.buttons and min(hand.price(), v.stack) != v.price:
                 if waited > 0.5:
                     self.lose_track("the price to call is not what it should be", log)
                 return None, False
@@ -313,7 +332,7 @@ class Player:
             await asyncio.sleep(0.08)
             menu = await self.menu()
             aim += 184 * (to - menu.shown) / (high - low)
-        if abs(menu.shown - to) > max(1, to * 0.05):
+        if abs(menu.shown - to) > max(2, to * 0.03):
             raise Problem(f"The bet slider shows {menu.shown} instead of {to}. I did not confirm it; it is your turn.")
         # The slider moves two chips at a time, so what it shows can be a step away from what was wanted.
         await compare(control.goal("raise", menu.shown), control.sizes(menu.shown, menu.shown), "1")
@@ -321,7 +340,8 @@ class Player:
         return "raise", menu.shown, touched, picks
 
     async def menu(self):
-        for _ in range(20):
+        start = time.monotonic()
+        while time.monotonic() - start < 4:  # longer than it takes to notice that the labels are gone
             if found := bet_menu((await self.phone.read())[0]):
                 return found
         raise Problem("The bet size menu did not open. I did not bet; it is your turn.")

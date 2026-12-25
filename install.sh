@@ -23,7 +23,7 @@ say "Installing Offsuit Pilot"
 uv tool install --force --python 3.13 "${OFFSUIT_PILOT_SOURCE:-git+https://github.com/notvasub/offsuit-pilot}"
 PROGRAM="$(uv tool dir --bin)/offsuit-pilot"
 
+say "Installed. If your Terminal does not know offsuit-pilot, open a new window, or use: $PROGRAM"
 [ "${OFFSUIT_PILOT_NO_SETUP:-}" ] && exit 0
 # When this script comes through a pipe, the questions have to be asked on the terminal itself.
 if [ -r /dev/tty ] && [ -w /dev/tty ]; then "$PROGRAM" setup </dev/tty; else say "Now run: $PROGRAM setup"; fi
-command -v offsuit-pilot >/dev/null 2>&1 || true

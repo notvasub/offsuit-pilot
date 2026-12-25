@@ -38,20 +38,28 @@ class View:
 
     @property
     def price(self) -> int:
-        return amount(self.buttons["Call"][0]) if "Call" in self.buttons else 0
+        if "Call" in self.buttons:
+            return amount(self.buttons["Call"][0])
+        return self.stack if "All" in self.buttons and "Check" not in self.buttons else 0
 
     @property
     def raise_button(self):
         return self.buttons.get("Raise") or self.buttons.get("Bet")
 
 
+def seat_at(x) -> int | None:
+    seat = round((x - FIRST_SEAT_X) / SEAT_GAP)
+    return seat if 0 <= seat < SEATS and abs(x - FIRST_SEAT_X - SEAT_GAP * seat) < 25 else None
+
+
 def view(boxes) -> View:
     inside = lambda y, limits: limits[0] <= y <= limits[1]
     middle = lambda f: f[0] + f[2] / 2
     v = View()
-    names = [(label, f) for label, f, _ in boxes if label and inside(f[1], NAMES_Y)]
-    v.names = [label for label, _ in names]
-    for seat, (name, spot) in enumerate(names):
+    names = {seat_at(middle(f)): (label, f) for label, f, _ in boxes if label and inside(f[1], NAMES_Y)}
+    names.pop(None, None)
+    v.names = [names[seat][0] for seat in sorted(names)]
+    for seat, (name, spot) in names.items():
         near = [(t, f) for t, f, _ in boxes if t and t != name and abs(middle(f) - middle(spot)) < 25]
         v.stacks[seat] = amount(next((t for t, f in near if inside(f[1], STACKS_Y)), ""))
         if bet := amount(next((t for t, f in near if inside(f[1], BETS_Y)), "")):
@@ -63,8 +71,7 @@ def view(boxes) -> View:
         elif label and inside(y, BUTTONS_Y) and height == 50 and width > 60:
             v.buttons["All" if label.startswith("All") else label.split()[0]] = (label, element)
         elif label == "Fold" and inside(y, FOLDS_Y):
-            seat = round((middle(f) - FIRST_SEAT_X) / SEAT_GAP)
-            if abs(middle(f) - FIRST_SEAT_X - SEAT_GAP * seat) < 25:
+            if (seat := seat_at(middle(f))) is not None:
                 v.folded.add(seat)
         elif inside(y, POT_Y) and re.fullmatch(r"[\d,.]+[KM]?", label):
             v.pot = v.pot or amount(label)

@@ -106,3 +106,16 @@ def test_nothing_is_read_from_another_app():
     phone.live = Live()
     with pytest.raises(Problem):
         asyncio.run(phone.read())
+
+
+def test_it_does_not_use_a_sheet_that_was_open_already():
+    phone = PretendPhone(SCREENS, "low")
+    with pytest.raises(Problem):
+        find(phone)
+    assert not phone.pressed
+
+
+def test_the_question_comes_before_the_sheet_opens():
+    phone = PretendPhone(SCREENS, "home")
+    asyncio.run(lobby.find_seat(phone, lambda: phone.pressed == [], lambda text: None))
+    assert phone.pressed[-1] == "Start game"

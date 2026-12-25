@@ -31,7 +31,7 @@ PARTS = [
     (f"{MODEL}.part-01", "1f6f79cb4e3f787c6966cd8f0d749e3060fa9448f82b7d2bff581c975b9198e4"),
 ]
 TABLES = ("buckets-200.tar", "72c46597e63c6a245037d65989e72e8d03e76078aa758f149a9b2c61694227bc")
-SPACE_NEEDED = 32e9
+SPACE_NEEDED = 34e9  # with the second part twice, while the model is joined
 AGENT = {"User-Agent": "offsuit-pilot"}
 
 

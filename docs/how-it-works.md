@@ -32,7 +32,7 @@ The bots can act faster than the screen can be read, so moves are missed. The tr
 
 This project uses its smallest published version, `B-local-2e10`:
 
-- **Before the flop and on the flop** the answer comes from the trained strategy, usually in 1 to 3 ms.
+- **Before the flop and on the flop** the answer comes from the trained strategy, in a few milliseconds before the flop.
 - **On the turn and river** it is solved live: the server estimates which cards each opponent can hold, and works out a strategy for this exact spot.
 
 When a hand leaves what the model knows, its server falls back to a simple hand-strength rule. That rule treats opponents as if they held random cards, so here it may call, but never raise.

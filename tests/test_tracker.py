@@ -110,3 +110,26 @@ def test_a_missing_blind_is_worked_out_from_the_last_hand():
 def test_a_table_that_contradicts_the_last_hand_is_not_explained_away():
     assert deal([0, 1], {4: 1, 2: 2}) is None
     assert deal(None, {1: 1, 2: 2}) is None
+
+
+def test_a_short_all_in_that_was_missed_is_given_to_the_right_player():
+    h = Hand({3: 1, 4: 2})  # 5 is me, then 0, 1, 2
+    stacks = {0: 200, 1: 200, 2: 200, 3: 13, 4: 198}
+    h.see({3: 1, 4: 2}, stacks, set(), 0, True)
+    h.apply(ME, "fold")
+    stacks[0] = 195
+    h.see({0: 5, 3: 1, 4: 2}, stacks, set(), 0, False)
+    h.see({0: 5, 2: 15, 3: 1, 4: 2}, stacks | {2: 185}, {1}, 0, False)
+    # Seat 3 calls all-in with 13 more, 4 folds and 0 calls 10 more, all between two readings.
+    h.see({}, {0: 185, 1: 200, 2: 185, 3: 0, 4: 198}, {1, 4}, 14 + 15 + 15 + 2, False)
+    assert h.hist[-3:] == [[3, "call"], [4, "fold"], [0, "call"]]
+    assert h.allin == {3} and h.total[3] == 14
+
+
+def test_asking_ahead_does_not_give_the_callers_extra_chips():
+    h = Hand({3: 1, 4: 2})
+    stacks = {0: 200, 1: 200, 2: 200, 3: 199, 4: 198}
+    h.apply(ME, "raise", 12)
+    for future in h.futures():
+        now = {s: chips - (future.put[s] - h.put[s]) for s, chips in stacks.items()}
+        assert {p["stack_start"] for p in future.request(["Ah", "As"], [], now | {ME: 188}, 1)["players"]} == {200}

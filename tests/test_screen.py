@@ -32,3 +32,13 @@ def test_my_turn():
 
 def test_amounts():
     assert [amount(t) for t in ("Call 1.5K", "4M", "22,330", "Check", "")] == [1500, 4_000_000, 22_330, 0, 0]
+
+
+def test_seats_go_by_place_and_not_by_the_order_of_the_labels():
+    v = view([(label, box, label) for label, box in reversed([*BOTS, *ME])])
+    assert v.names == ["Akash", "James", "Leo", "Emir", "Ruby"] and v.stacks[0] == 612 and v.stacks[4] == 279
+
+
+def test_a_call_for_everything_costs_the_whole_stack():
+    v = seen(("All In", [20, 604, 362, 50]))
+    assert v.mine and v.price == v.stack == 189

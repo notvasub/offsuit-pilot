@@ -12,6 +12,8 @@ const INSTRUCTIONS: &str = include_str!("improve.md");
 /// The rules as this version knows them, whatever has happened to the copy in the source.
 const RULES: &str = include_str!("../tests/safety.rs");
 const NAME: &str = "offsuit-pilot";
+/// The key for Jev, which is kept from everything that is run here.
+const KEY: &str = "OPENCODE_API_KEY";
 
 fn has(program: &str) -> bool {
     let quiet = Command::new(program).arg("--version").stdout(Stdio::null()).stderr(Stdio::null()).status();
@@ -20,13 +22,13 @@ fn has(program: &str) -> bool {
 
 /// Runs a program in a folder, with its output on the screen.
 fn run(folder: &Path, program: &str, args: &[&str]) -> Res<()> {
-    let status = Command::new(program).args(args).current_dir(folder).status();
+    let status = Command::new(program).args(args).current_dir(folder).env_remove(KEY).status();
     let status = status.map_err(|e| Problem(format!("{program} could not be started ({e}).")))?;
     if status.success() { Ok(()) } else { Err(Problem(format!("{program} {} failed.", args.join(" ")))) }
 }
 
 fn output(folder: &Path, program: &str, args: &[&str]) -> Res<String> {
-    let out = Command::new(program).args(args).current_dir(folder).output()?;
+    let out = Command::new(program).args(args).current_dir(folder).env_remove(KEY).output()?;
     if !out.status.success() {
         return Err(Problem(format!("{program} {} failed.", args.join(" "))));
     }
@@ -64,14 +66,23 @@ fn source(named: Option<&Path>) -> Res<PathBuf> {
 fn passes(folder: &Path, front: &dyn Front) -> Res<()> {
     front.say("Checking the new version. The first time takes a few minutes");
     run(folder, "sh", &["scripts/fetch-opentui.sh"])?;
-    let rules = folder.join("tests/safety_of_the_installed_version.rs");
+    let suite = "safety_of_the_installed_version";
+    let rules = folder.join(format!("tests/{suite}.rs"));
     std::fs::write(&rules, RULES)?;
     // The tests decide. Tidying up needs parts of Rust that not everybody has.
     for tidy in [&["fmt"][..], &["clippy", "--quiet", "--all-targets"]] {
         let _ = Command::new("cargo").args(tidy).current_dir(folder).stderr(Stdio::null()).status();
     }
     let target = folder.join("target").display().to_string(); // wherever the user normally has it
+    // Asked for by name and counted, because a change to Cargo.toml could leave them out of the others.
+    let own = || {
+        let told = output(folder, "cargo", &["test", "--target-dir", &target, "--test", suite])?;
+        let all = RULES.lines().filter(|l| l.starts_with("#[test]") || l.starts_with("#[tokio::test")).count();
+        let passed = told.contains(&format!("test result: ok. {all} passed; 0 failed; 0 ignored"));
+        if passed { Ok(()) } else { Err(problem("The safety tests of the installed version did not all run.")) }
+    };
     let result = run(folder, "cargo", &["test", "--quiet", "--target-dir", &target])
+        .and_then(|()| own())
         .and_then(|()| run(folder, "cargo", &["build", "--quiet", "--release", "--target-dir", &target]));
     let _ = std::fs::remove_file(rules);
     result
@@ -99,16 +110,14 @@ fn install(fresh: &Path) -> Res<()> {
 
 /// Goes back to the version from before the last change. Doing it twice undoes it.
 pub fn rollback(front: &dyn Front) -> Res<()> {
-    if !previous().exists() {
+    let earlier = home().join("previous").join("earlier");
+    if !previous().exists() && !earlier.exists() {
         return Err(problem("There is no earlier version. One is kept when `improve` installs a new one."));
     }
-    let earlier = home().join("previous").join("earlier");
-    std::fs::rename(previous(), &earlier)?;
-    let done = install(&earlier);
-    if done.is_err() {
-        std::fs::rename(&earlier, previous())?;
-        return done;
+    if !earlier.exists() {
+        std::fs::copy(previous(), &earlier)?; // installing puts the present version in the place of the previous one
     }
+    install(&earlier)?;
     std::fs::remove_file(earlier)?;
     front.say("The version from before is back. Run this again to undo it");
     Ok(())
@@ -146,6 +155,7 @@ pub fn improve(request: &str, named: Option<&Path>, front: &dyn Front) -> Res<()
     let claude = Command::new("claude")
         .args(["--append-system-prompt", INSTRUCTIONS, request])
         .current_dir(&folder)
+        .env_remove(KEY)
         .status()
         .map_err(|e| Problem(format!("Claude Code could not be started ({e}).")))?;
     let same = output(&folder, "git", &["rev-parse", "HEAD"])? == before;

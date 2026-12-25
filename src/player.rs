@@ -31,6 +31,9 @@ const COUNTING: Duration = Duration::from_millis(300);
 /// The table may contradict the notes for this long, for example while a label is missing.
 const DOUBT: Duration = Duration::from_millis(700);
 
+/// After a wait of this long, a bet is looked at again before it is confirmed.
+const STALE: Duration = Duration::from_millis(50);
+
 const IDLE: &str = "The table has not moved for a while, so I stopped. Nothing is running any more.";
 
 // ---------------------------------------------------------------- answers that are prepared ahead
@@ -40,6 +43,13 @@ struct Prepared<T> {
     result: watch::Receiver<Option<Res<T>>>,
     urgent: Arc<Notify>,
     task: AbortHandle,
+}
+
+/// Nobody can ask for the result any more, so what has not started yet never will.
+impl<T> Drop for Prepared<T> {
+    fn drop(&mut self) {
+        self.task.abort();
+    }
 }
 
 impl<T: Clone + Send + Sync + 'static> Prepared<T> {
@@ -92,7 +102,17 @@ struct Picks {
 }
 
 impl Picks {
+    /// Puts a question in the queue, if it was not asked before.
+    fn prepare(&self, goal: Goal, listed: Controls) {
+        self.with(goal, listed, |_| ());
+    }
+
+    /// The answer to a question that is needed now.
     fn ask(&self, goal: Goal, listed: Controls) -> impl Future<Output = Res<(usize, u64)>> + Send + use<> {
+        self.with(goal, listed, |prepared| prepared.wait())
+    }
+
+    fn with<T>(&self, goal: Goal, listed: Controls, then: impl FnOnce(&Prepared<(usize, u64)>) -> T) -> T {
         let mut asked = self.asked.lock().unwrap_or_else(|e| e.into_inner());
         let key = (goal.text(), listed);
         let new = || {
@@ -102,7 +122,7 @@ impl Picks {
         if asked.len() > 2000 {
             asked.clear();
         }
-        asked.entry(key.clone()).or_insert_with(new).wait()
+        then(asked.entry(key.clone()).or_insert_with(new))
     }
 }
 
@@ -147,6 +167,8 @@ pub struct Options {
     pub jev: Option<Arc<Jev>>,
     pub jev_wait: Duration,
     pub last_hand: Arc<AtomicBool>,
+    /// The table was open already, so its stakes are not certain.
+    pub resumed: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -165,6 +187,7 @@ pub struct Player<S: Screen, B: Brain> {
     picks: Option<Picks>,
     jev_wait: Duration,
     jev_failed: u32,
+    resumed: bool,
     answers: HashMap<u64, Prepared<Decision>>,
     queue: Arc<Semaphore>,
     number: u32,
@@ -242,6 +265,7 @@ impl<S: Screen, B: Brain> Player<S, B> {
             picks,
             jev_wait: options.jev_wait,
             jev_failed: 0,
+            resumed: options.resumed,
             answers: HashMap::new(),
             queue: Arc::new(Semaphore::new(AHEAD)),
             number: 0,
@@ -361,7 +385,11 @@ impl<S: Screen, B: Brain> Player<S, B> {
                 self.tell.event(Event::HandEnd { hand: self.number, start: last.start, end: last.end });
                 if let Some(film) = &mut self.film {
                     sleep(Duration::from_millis(1500)).await; // so that the end can be seen
-                    film.stop(true).await;
+                    let private = self.phone.interrupted();
+                    film.stop(!private).await;
+                    if private {
+                        self.tell.note("Another app was in front for a moment, so the video of this hand was deleted.");
+                    }
                 }
             }
             let enough = log.len() == hands as usize || self.last_hand.load(Ordering::Relaxed) || v.stack <= 0;
@@ -370,16 +398,21 @@ impl<S: Screen, B: Brain> Player<S, B> {
             }
             self.number += 1;
             if let Some(film) = &mut self.film {
+                self.phone.interrupted(); // what was in front before does not matter
                 film.start(self.number).await;
             }
+            let dealt = v.next_hand.is_none();
             if let Some(next) = v.next_hand {
                 self.phone.press(next).await?;
             }
             // Bots without chips sit out the next hand, although new chips appear next to their names during it.
             let broke =
                 if v.full() { v.stacks.iter().filter(|s| *s.1 == 0).map(|s| *s.0).collect() } else { Seats::default() };
-            let start = v.stack;
+            let mut start = v.stack;
             let v = self.new_deal(broke).await?;
+            if dealt {
+                start = v.stack + self.hand.as_ref().map_or(0, |h| h.put[ME]); // my blind was paid already
+            }
             log.push(Played { start, end: start });
             self.tell.event(Event::HandStart { hand: self.number, stack: start, names: v.names });
             self.play_hand().await?;
@@ -403,7 +436,7 @@ impl<S: Screen, B: Brain> Player<S, B> {
         (self.hand, self.hole, self.doubt) = (None, None, None);
         self.board.clear();
         self.readings.clear();
-        self.answers.drain().for_each(|(_, answer)| answer.task.abort());
+        self.answers.clear();
         self.pot = (0, Instant::now());
         let start = Instant::now();
         let v = loop {
@@ -429,6 +462,14 @@ impl<S: Screen, B: Brain> Player<S, B> {
                 None => self.last_blinds.map(|both| both.map(|seat| (seat + 1) % 6)),
             };
         }
+        if let Some(hand) = &mut self.hand {
+            hand.all_in_from_the_start(&Reading::from(&v));
+        }
+        let ours = |bet: &i64| *bet == self.blinds.small || *bet == self.blinds.big;
+        if self.resumed && self.hand.is_none() && !v.bets.values().any(ours) {
+            return Err(problem("This table has other stakes than you chose, so I stopped. The hand waits for you."));
+        }
+        self.resumed = false;
         self.last = v.clone();
         Ok(v)
     }
@@ -516,7 +557,8 @@ impl<S: Screen, B: Brain> Player<S, B> {
         while start.elapsed() < Duration::from_millis(2500) {
             let nodes = self.phone.read().await?;
             let v = view(&nodes);
-            let changed = (v.price(), v.stack, v.pot) != (before.price(), before.stack, before.pot);
+            // Not the pot: it can still be counting up from the round before.
+            let changed = (v.price(), v.stack) != (before.price(), before.stack);
             if v.next_hand.is_some() || (v.full() && bet_menu(&nodes).is_none() && (!v.mine() || changed)) {
                 return Ok(true);
             }
@@ -679,7 +721,11 @@ impl<S: Screen, B: Brain> Player<S, B> {
         let shown = amount(&button.label); // the button keeps the last amount, so it need not be the least
         let quick = to == shown && blur(&button.label) == 0;
         let goal = Goal::Raise(to);
+        let start = Instant::now();
         self.compare(turn, goal, controls(v.price(), Some(shown), hand.cur > 0), if quick { 2 } else { 3 }).await;
+        if start.elapsed() > STALE && view(&self.phone.read().await?).raise.as_ref() != Some(button) {
+            return Err(problem("The buttons changed while I waited for Jev, so I stopped. It is your turn."));
+        }
         let touched = Instant::now();
         turn.to = Some(to);
         if quick {
@@ -709,7 +755,11 @@ impl<S: Screen, B: Brain> Player<S, B> {
                 menu.shown
             )));
         }
+        let start = Instant::now();
         self.compare(turn, Goal::Raise(menu.shown), sizes(menu.shown, menu.shown), 1).await;
+        if start.elapsed() > STALE && self.menu().await? != menu {
+            return Err(problem("The bet slider was moved, so I did not confirm the bet. It is your turn."));
+        }
         self.phone.press(menu.confirm).await?;
         turn.to = Some(menu.shown);
         Ok(touched)
@@ -731,7 +781,7 @@ impl<S: Screen, B: Brain> Player<S, B> {
 fn pick_ahead(picks: &Picks, mut decision: Decision, hand: &Hand, stack: i64) {
     let price = hand.price().min(stack);
     playable(&mut decision, stack + hand.put[ME], price == 0, stack > price);
-    let ask = |goal, listed| drop(picks.ask(goal, listed));
+    let ask = |goal, listed| picks.prepare(goal, listed);
     match decision.act {
         Act::Fold => ask(Goal::Fold, controls(price, None, true)),
         Act::Check => ask(Goal::Check, controls(price, None, true)),

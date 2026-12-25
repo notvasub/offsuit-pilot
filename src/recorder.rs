@@ -101,12 +101,14 @@ impl Video {
             |d: &plist::Dictionary| d.get("expectedLength").or(d.get("s")).and_then(|v| v.as_unsigned_integer());
         let size = transfer.and_then(|t| length(t).or_else(|| length(t.get("data")?.as_dictionary()?)));
         let size = size.ok_or_else(|| problem("the phone did not say how long the video is"))?;
-        let mut file = tokio::fs::File::create(to).await?;
+        let part = to.with_extension("part"); // so that a video that has its name is always whole
+        let mut file = tokio::fs::File::create(&part).await?;
         let mut chunks = std::pin::pin!(self.0.iter_file_chunks(size as usize, 0));
         while let Some(chunk) = chunks.next().await {
             file.write_all(&chunk.map_err(|_| problem("the phone stopped sending"))?).await?;
         }
-        Ok(file.sync_all().await?)
+        file.sync_all().await?;
+        Ok(tokio::fs::rename(part, to).await?)
     }
 }
 
@@ -185,7 +187,8 @@ impl<F: Films> Recorder<F> {
 
     /// Ends the video. It is thrown away if something went wrong: another app may have been in front.
     pub async fn stop(&mut self, keep: bool) {
-        let Some((hand, id)) = self.running.take() else { return };
+        // Forgotten only at the end: the user can stop the game while this waits, and then it is called once more.
+        let Some((hand, id)) = self.running else { return };
         let to = self.folder.join(format!("hand-{hand:02}.mp4"));
         let end = async { if keep { self.films.save(id, &to).await } else { self.films.cancel(id).await } };
         let result = timeout(Duration::from_secs(60), end).await;
@@ -195,5 +198,6 @@ impl<F: Films> Recorder<F> {
             }
             Err(why) => self.tell.note(format!("The video of hand {hand} could not be saved ({why}).")),
         }
+        self.running = None;
     }
 }

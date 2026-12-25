@@ -38,7 +38,7 @@ You need:
 
 | | |
 | --- | --- |
-| **A Mac** | With Apple silicon and about 33 GB of free disk space. Tested on macOS 26 with 24 GB of memory. |
+| **A Mac** | With Apple silicon and about 31 GB of free disk space. Tested on macOS 26 with 24 GB of memory. |
 | **An iPhone** | With iOS 27 or later, a screen of 402 x 874 points ([which are those?](#other-iphones)), and a USB cable that carries data |
 | **Offsuit** | Installed on the phone and past its welcome screens |
 
@@ -179,8 +179,8 @@ On any other size it stops before touching anything. Adding one is the [most wan
 ## Is it safe?
 
 - **For your phone:** nothing is installed on it as an app or profile. It does need Developer Mode, and it loads Apple's developer image, the one Xcode uses, which may stay there after a restart. To load it, Apple's signing server is sent an identifier of the phone. Developer Mode lowers some of the phone's protection, so [undo both](docs/troubleshooting.md#leaving-the-phone-as-it-was) when you no longer use this.
-- **For your privacy:** it stops as soon as another app is in front. Videos show the whole screen, so look for notifications before you share one. Everything stays on your Mac, except for what Jev gets: the names and amounts on the poker controls go to OpenCode. Turn that off with `offsuit-pilot settings jev off`.
-- **For your chips:** it sits down at the stakes you chose, with 20 to 100 big blinds of play chips, and only after you agree. It checks first that you have enough.
+- **For your privacy:** it touches nothing in other apps, stops when one stays in front, and deletes the video of a hand in which it saw one. Videos show the whole screen, so look for notifications before you share one. Everything stays on your Mac, except for what Jev gets: the names and amounts on the poker controls go to OpenCode. Turn that off with `offsuit-pilot settings jev off`.
+- **For your chips:** it sits down at the stakes you chose, with 20 to 100 big blinds of play chips, and only after you agree. It checks first that you have enough. If a table is open already, it asks whether that is the right one, and stops if the blinds are others.
 
 **Do not use it against people.** Bots at tables with real players or real money are cheating, and usually against the law or the rules. This one only plays the app's own bots, and changes to that will not be merged. Offsuit's own terms apply too.
 

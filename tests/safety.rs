@@ -15,13 +15,15 @@ struct Pretend {
     now: &'static str,
     /// Whether the stakes can be changed.
     works: bool,
+    /// Whether another sheet opens while they are changed.
+    swapped: bool,
     balance: &'static str,
     pressed: RefCell<Vec<String>>,
 }
 
 impl Pretend {
     fn new(now: &'static str) -> Self {
-        Self { now, works: true, balance: "22,330", pressed: RefCell::default() }
+        Self { now, works: true, swapped: false, balance: "22,330", pressed: RefCell::default() }
     }
 
     fn nodes(&self) -> Vec<Node> {
@@ -33,6 +35,9 @@ impl Pretend {
             ],
             "sheet" => &[("100K", 80), ("500/1K stakes", 20), ("Buy-in: 20K / 100K", 20), ("Start game", 60)],
             "chosen" => &[("200", 80), ("1/2 stakes", 20), ("Buy-in: 40 / 200", 20), ("Start game", 60)],
+            // The same labels on a sheet that opened in the place of the first one.
+            "another" => &[("", 80), ("200", 80), ("1/2 stakes", 20), ("Buy-in: 40 / 200", 20), ("Start game", 60)],
+            "open table" => &[("Next hand", 50), ("High Card\n200", 145)],
             // A game against people that has started already.
             "people" => &[("Fold", 50), ("Call 20", 50), ("Raise 40", 50)],
             _ => &[],
@@ -40,7 +45,7 @@ impl Pretend {
         let node = |(k, (label, height)): (usize, &(&str, i32))| Node {
             element: Element { pid: 1, id: k as i64 },
             label: label.to_string(),
-            frame: [20, 604, 362, *height],
+            frame: if *height == 145 { [221, 675, 160, 145] } else { [20, 604, 362, *height] },
         };
         labels.iter().enumerate().map(node).collect()
     }
@@ -65,7 +70,7 @@ impl Screen for Pretend {
     }
     async fn drag(&mut self, _: (f64, f64), _: (f64, f64), _: u32, _: f64) -> Res<()> {
         if self.works {
-            self.now = "chosen";
+            self.now = if self.swapped { "another" } else { "chosen" };
         }
         Ok(())
     }
@@ -113,6 +118,20 @@ async fn a_sheet_that_it_did_not_open_is_not_used() {
     let mut phone = Pretend::new("chosen"); // could just as well belong to Cash Games
     assert!(find(&mut phone, true).await.is_err());
     assert!(phone.pressed.borrow().is_empty());
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_sheet_that_takes_the_place_of_its_own_is_not_used() {
+    let mut phone = Pretend::new("home");
+    phone.swapped = true;
+    assert!(find(&mut phone, true).await.is_err());
+    assert!(!phone.pressed.borrow().iter().any(|p| p == "Start game"));
+}
+
+#[tokio::test(start_paused = true)]
+async fn it_asks_before_it_goes_on_at_an_open_table() {
+    assert!(find(&mut Pretend::new("open table"), false).await.is_err());
+    assert_eq!(find(&mut Pretend::new("open table"), true).await.ok(), Some(true));
 }
 
 #[tokio::test(start_paused = true)]

@@ -49,7 +49,11 @@ pub async fn on_cable() -> Res<(UsbmuxdDevice, UsbmuxdProvider)> {
     let none = || problem("No iPhone found. Connect it with a USB cable and unlock it.");
     let mut mux: UsbmuxdConnection = address.connect(1).await.map_err(|_| none())?;
     let devices = mux.get_devices().await.map_err(|_| none())?;
-    let device = devices.into_iter().find(|d| d.connection_type == Cable::Usb).ok_or_else(none)?;
+    let mut devices = devices.into_iter().filter(|d| d.connection_type == Cable::Usb);
+    let device = devices.next().ok_or_else(none)?;
+    if devices.next().is_some() {
+        return Err(problem("More than one iPhone or iPad is connected. Leave only the one that should play."));
+    }
     let provider = device.to_provider(address, "offsuit-pilot");
     Ok((device, provider))
 }
@@ -141,6 +145,10 @@ pub trait Screen {
     async fn fold(&mut self) -> Res<()>;
     async fn drag(&mut self, from: (f64, f64), to: (f64, f64), steps: u32, seconds: f64) -> Res<()>;
     async fn slide(&mut self, from: f64, to: f64, y: f64) -> Res<()>;
+    /// Whether another app was in front since the last time this was asked.
+    fn interrupted(&mut self) -> bool {
+        false
+    }
 }
 
 /// Reads labels through accessibility and touches the screen.
@@ -151,6 +159,7 @@ pub struct Phone {
     barred: Vec<Element>,
     labelled: Instant,
     seen: Instant,
+    interrupted: bool,
 }
 
 impl Phone {
@@ -158,7 +167,7 @@ impl Phone {
         let live = Self::connect(&mut link).await?;
         let finger = link.service().await?;
         let now = Instant::now();
-        Ok(Self { link, live, finger, barred: vec![], labelled: now, seen: now })
+        Ok(Self { link, live, finger, barred: vec![], labelled: now, seen: now, interrupted: false })
     }
 
     async fn connect(link: &mut Link) -> Res<Connection> {
@@ -175,7 +184,7 @@ impl Phone {
 
     /// A finger touches whatever app is in front, so this looks again if the last look was a while ago.
     async fn still_there(&mut self) -> Res<()> {
-        if self.seen.elapsed() > Duration::from_millis(250) {
+        if self.seen.elapsed() > Duration::from_millis(100) {
             self.read().await?;
         }
         Ok(())
@@ -204,6 +213,7 @@ impl Screen for Phone {
             };
             if !is_offsuit(&nodes) {
                 away += 1; // a redraw can leave the app nameless for one read
+                self.interrupted |= away > 1;
                 if away > 4 {
                     return Err(problem("Offsuit is no longer in front, so I stopped."));
                 }
@@ -222,6 +232,10 @@ impl Screen for Phone {
             self.barred.extend(nodes.iter().filter(|n| forbidden(&n.label)).map(|n| n.element));
             return Ok(nodes);
         }
+    }
+
+    fn interrupted(&mut self) -> bool {
+        std::mem::take(&mut self.interrupted)
     }
 
     async fn press(&mut self, element: Element) -> Res<()> {

@@ -106,12 +106,17 @@ pub async fn play(settings: Settings, tell: Tell, front: &dyn Front, stop: Stop)
         tell.status("Getting to the table");
         let ask =
             async |question: String| !settings.ask_first || tokio::task::block_in_place(|| front.ask(&question, true));
-        lobby::find_seat(&mut phone, &stakes, ask, |text| tell.status(text)).await?;
+        let resumed = lobby::find_seat(&mut phone, &stakes, ask, |text| tell.status(text)).await?;
         if let Some(folder) = folder {
             film = Some(Recorder::new(Camera::new(link), folder, reminder(), tell.clone()).await?);
         }
-        let options =
-            Options { blinds: stakes.blinds, jev, jev_wait: settings.jev_wait(), last_hand: stop.after_hand.clone() };
+        let options = Options {
+            blinds: stakes.blinds,
+            jev,
+            jev_wait: settings.jev_wait(),
+            last_hand: stop.after_hand.clone(),
+            resumed,
+        };
         let feed = CardFeed::new(camera);
         Ok::<_, Problem>(Player::new(phone, Arc::new(engine), feed, tell.clone(), film.take(), options))
     };

@@ -20,6 +20,7 @@ pub fn ready(settings: &Settings) -> bool {
 
 pub async fn run(mut settings: Settings, skip_phone: bool, front: &dyn Front) -> Res<()> {
     tokio::task::block_in_place(|| engine(&settings, front))?;
+    settings.save()?; // only now: another model that was asked for may not have been installed
     if skip_phone {
         return Ok(());
     }
@@ -78,6 +79,9 @@ fn make_launcher(front: &dyn Front) -> Res<()> {
 /// Removes everything that the setup made. The user's own model and tables stay where they are.
 pub fn uninstall(front: &dyn Front) -> Res<()> {
     let folder = home();
+    if [".git", "Cargo.toml"].iter().any(|name| folder.join(name).exists()) {
+        return Err(Problem(format!("{} holds the source of a program, so nothing was deleted.", folder.display())));
+    }
     let made = [
         "models",
         "developer-image",
@@ -99,7 +103,10 @@ pub fn uninstall(front: &dyn Front) -> Res<()> {
         return Err(Problem(format!("Your own copy of the model is inside {}. Move it first.", folder.display())));
     }
     if made.iter().any(|p| p.exists()) {
-        let question = format!("Delete the model, the settings and the logs in {}?", folder.display());
+        let mut question = format!("Delete the model, the settings and the logs in {}?", folder.display());
+        if folder.join("source").exists() {
+            question += " The source that `improve` works on goes too, with all changes that are only there.";
+        }
         if !front.ask(&question, false) {
             return Ok(());
         }

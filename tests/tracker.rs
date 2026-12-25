@@ -234,3 +234,32 @@ fn bots_without_chips_are_left_out() {
     assert!(h.turn() == Some(ME) && h.price() == 4 && h.button == 2);
     assert_eq!(h.seats.iter().collect::<Vec<_>>(), [0, 2, 3, 5]);
 }
+
+#[test]
+fn a_late_label_is_not_taken_for_a_fold() {
+    let blinds = [(1, 1), (2, 2)]; // 3 and 4 act before me
+    let mut h = Hand::new(LOW, &row(&blinds), Seats::all()).unwrap();
+    h.see(&look(&blinds, [200, 199, 198, 200, 200], &[], 0, false)).unwrap();
+    h.see(&look(&blinds, [200, 199, 198, 200, 198], &[3], 0, true)).unwrap(); // 4 has paid 2, but shows no bet
+    assert_eq!((h.turn(), h.hist.len()), (Some(4), 1));
+    h.see(&look(&[(1, 1), (2, 2), (4, 2)], [200, 199, 198, 200, 198], &[3], 0, true)).unwrap();
+    assert_eq!((h.turn(), h.hist.last()), (Some(ME), Some(&(4, Move::Call))));
+
+    // Without the stacks it can only be seen afterwards.
+    let mut h = Hand::new(LOW, &row(&blinds), Seats::all()).unwrap();
+    h.see(&look(&blinds, [200, 199, 198, 200, 200], &[3], 0, true)).unwrap();
+    assert_eq!(h.turn(), Some(ME));
+    assert!(h.see(&look(&[(1, 1), (2, 2), (4, 2)], [200, 199, 198, 200, 198], &[3], 0, true)).is_err());
+}
+
+#[test]
+fn a_blind_can_take_the_last_chips() {
+    let seen = look(&[(0, 1), (1, 2)], [0, 198, 200, 200, 200], &[], 0, false);
+    let mut h = Hand::new(LOW, &seen.bets, Seats::all()).unwrap();
+    h.all_in_from_the_start(&seen);
+    h.see(&look(&[(0, 1), (1, 2)], seen.stacks, &[2, 3, 4], 0, true)).unwrap();
+    h.apply(ME, Move::Call, None).unwrap();
+    h.see(&look(&[], [0, 198, 200, 200, 200], &[2, 3, 4], 5, true)).unwrap();
+    assert!(h.live.has(0) && h.street == 1 && !h.queue.contains(&0));
+    assert_eq!(h.hist.iter().filter(|m| m.0 == 0).count(), 0);
+}

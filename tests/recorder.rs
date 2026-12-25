@@ -76,3 +76,32 @@ async fn play_goes_on_when_the_phone_is_recording_already() {
     assert!(matches!(told.try_recv(), Ok(Event::Note { text }) if text.contains("already")));
     std::fs::remove_dir_all(folder).unwrap();
 }
+
+/// A phone that never finishes sending a video.
+struct Slow(Phone);
+
+impl Films for Slow {
+    async fn start(&mut self) -> Res<Uuid> {
+        self.0.start().await
+    }
+    async fn save(&mut self, _: Uuid, _: &Path) -> Res<()> {
+        std::future::pending().await
+    }
+    async fn cancel(&mut self, id: Uuid) -> Res<()> {
+        self.0.cancel(id).await
+    }
+}
+
+#[tokio::test]
+async fn a_video_is_ended_even_if_the_game_is_stopped_while_saving_it() {
+    let (phone, folder) = (Phone::default(), folder("stopped"));
+    let (send, _told) = unbounded_channel();
+    let mut film =
+        Recorder::new(Slow(phone.clone()), folder.clone(), folder.join("recording"), Tell(send)).await.unwrap();
+    film.start(1).await;
+    assert!(tokio::time::timeout(std::time::Duration::from_millis(20), film.stop(true)).await.is_err());
+    assert!(phone.running());
+    film.stop(false).await;
+    assert!(!phone.running());
+    std::fs::remove_dir_all(folder).unwrap();
+}

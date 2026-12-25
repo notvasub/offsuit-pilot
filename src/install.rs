@@ -132,9 +132,14 @@ impl Files {
     }
 
     pub fn missing(&self) -> Vec<&'static str> {
-        let parts = [("poker model", self.model.clone()), ("card tables", self.tables.join("river.u16"))];
-        parts.into_iter().filter(|p| !p.1.exists()).map(|p| p.0).collect()
+        let parts = [("poker model", self.model.is_file()), ("card tables", whole(&self.tables))];
+        parts.into_iter().filter(|p| !p.1).map(|p| p.0).collect()
     }
+}
+
+/// Whether all card tables are there.
+fn whole(tables: &Path) -> bool {
+    ["meta.txt", "flop.u16", "turn.u16", "river.u16"].iter().all(|name| tables.join(name).is_file())
 }
 
 /// Hears how far a long step is: its name, the bytes done and the bytes in all.
@@ -175,7 +180,13 @@ pub fn fetch(url: &str, to: &Path, title: &str, progress: Progress) -> Res<()> {
         let request = agent.get(url).set("Range", &format!("bytes={have}-"));
         match request.call() {
             Ok(reply) => {
-                let goes_on = reply.status() == 206;
+                let range = format!("bytes {have}-");
+                let goes_on =
+                    reply.status() == 206 && reply.header("Content-Range").is_none_or(|r| r.trim().starts_with(&range));
+                if reply.status() == 206 && !goes_on {
+                    failed += 1;
+                    continue; // another part of the file than was asked for
+                }
                 let size = reply.header("Content-Length").and_then(|n| n.parse::<u64>().ok());
                 let mut file = OpenOptions::new().create(true).append(true).open(&part)?;
                 let mut done = if goes_on { have } else { 0 };
@@ -184,15 +195,21 @@ pub fn fetch(url: &str, to: &Path, title: &str, progress: Progress) -> Res<()> {
                 let before = done;
                 let mut body = reply.into_reader();
                 let mut block = vec![0; 1 << 20];
-                while let Ok(n) = body.read(&mut block) {
-                    if n == 0 {
-                        break;
-                    }
+                let mut broken = false;
+                loop {
+                    let n = match body.read(&mut block) {
+                        Ok(0) => break,
+                        Ok(n) => n,
+                        Err(_) => {
+                            broken = true;
+                            break;
+                        }
+                    };
                     file.write_all(&block[..n]).map_err(|_| full(&part))?;
                     done += n as u64;
                     progress(title, done, total.unwrap_or(0));
                 }
-                if total.is_none_or(|t| done >= t) {
+                if total.map_or(!broken, |t| done >= t) {
                     file.sync_all()?;
                     return Ok(fs::rename(&part, to)?);
                 }
@@ -286,7 +303,7 @@ pub fn model(model: &Model, folder: &Path, repo: &str, progress: Progress) -> Re
 }
 
 fn tables(folder: &Path, progress: Progress) -> Res<()> {
-    if folder.join("buckets-200").join("river.u16").exists() {
+    if whole(&folder.join("buckets-200")) {
         return Ok(());
     }
     let archive = folder.join(TABLES.0);
@@ -312,7 +329,8 @@ pub fn needed(settings: &Settings) -> Option<(f64, f64)> {
         .map(|all| all.flatten().filter(mine).filter_map(|f| f.metadata().ok()).map(|m| m.len()).sum())
         .unwrap_or(0);
     let left = (model.size - have as f64).max(0.0);
-    let twice = if model.parts.len() > 1 { PART.min(model.size / 10.0) } else { 0.0 };
+    // While a part is joined to the others it is there twice. All but the last have the same size.
+    let twice = if model.parts.len() > 1 { PART.min(model.size - PART).max(0.0) } else { 0.0 };
     Some((left, left + twice.max(1e9)))
 }
 
@@ -336,9 +354,14 @@ pub fn free_space(folder: &Path) -> Option<f64> {
 pub fn engine(settings: &Settings, progress: Progress) -> Res<()> {
     let folder = home().join("models");
     let files = Files::new(settings)?;
+    fs::create_dir_all(&folder)?;
+    let lock = File::create(folder.join(".lock"))?;
+    if lock.try_lock().is_err() {
+        return Err(problem("Another setup is downloading already. Let that one finish."));
+    }
     if settings.tables.is_none() {
         tables(&folder, progress)?;
-    } else if !files.tables.join("river.u16").exists() {
+    } else if !whole(&files.tables) {
         return Err(Problem(format!("{} is not the folder buckets-200.", files.tables.display())));
     }
     match find(&settings.model) {

@@ -44,7 +44,7 @@ impl Game {
                 self.names.clone_from(names);
                 self.first_stack.get_or_insert(*stack);
                 self.shown = Shown { stack: *stack, ..Shown::default() };
-                (self.turn, self.filming) = (None, false);
+                self.turn = None;
                 self.status.clear();
                 self.rows.push(Row { hand: *hand, ..Row::default() });
             }
@@ -66,6 +66,7 @@ impl Game {
                     row.change = Some(end - start);
                 }
                 self.shown = Shown { stack: *end, ..Shown::default() };
+                self.filming = false;
             }
             Event::Note { text } => self.notes.push(text.clone()),
             Event::Status { text } => self.status.clone_from(text),

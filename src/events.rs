@@ -135,8 +135,8 @@ pub struct Log {
 impl Log {
     pub fn new(folder: &Path) -> std::io::Result<Self> {
         std::fs::create_dir_all(folder)?;
-        let path = folder.join(format!("{}.jsonl", now().as_secs()));
-        Ok(Self { file: File::create(&path)?, path })
+        let path = folder.join(format!("{}-{}.jsonl", now().as_millis(), std::process::id()));
+        Ok(Self { file: File::create_new(&path)?, path })
     }
 
     pub fn write(&mut self, event: &Event) {

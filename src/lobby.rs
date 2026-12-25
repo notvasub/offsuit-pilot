@@ -49,9 +49,14 @@ pub async fn find_seat<S: Screen>(
             if v.stack <= 0 {
                 return Err(problem("You have no chips left at this table. Leave it in Offsuit, then run this again."));
             }
+            // The table does not say what its stakes are. The player checks the blinds as soon as it sees them.
+            let question = format!("A bot table is open already. Is it the {} table? Then I go on there.", stakes.name);
+            if !agree(question).await {
+                return Err(problem("Nothing was started. Leave the table in Offsuit, then run this again."));
+            }
             return Ok(true);
         }
-        if find(&nodes, "Start game").is_some() {
+        if let Some(sheet) = find(&nodes, "Start game").map(|n| n.element) {
             // It could be the sheet for games with real people.
             let (Some(buy_in), true) = (buy_in, opened.is_some_and(|o| o.elapsed() < Duration::from_secs(4))) else {
                 return Err(problem(
@@ -60,8 +65,8 @@ pub async fn find_seat<S: Screen>(
             };
             set_stakes(phone, stakes, buy_in).await?;
             let nodes = phone.read().await?; // looked at again: this is what gets pressed
-            let begin = find(&nodes, "Start game").filter(|_| shows(&nodes, stakes, buy_in));
-            let begin = begin.ok_or_else(|| problem("The stakes changed, so I did not sit down."))?;
+            let begin = find(&nodes, "Start game").filter(|n| n.element == sheet && shows(&nodes, stakes, buy_in));
+            let begin = begin.ok_or_else(|| problem("The game sheet changed, so I did not sit down."))?;
             phone.press(begin.element).await?;
             return Ok(false);
         }

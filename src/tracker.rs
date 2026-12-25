@@ -183,6 +183,14 @@ impl Hand {
         })
     }
 
+    /// Who has nothing left after the blinds has no more decisions to make.
+    pub fn all_in_from_the_start(&mut self, r: &Reading) {
+        for s in (0..SEATS).filter(|s| self.put[*s] > 0 && r.bets[*s] == self.put[*s] && r.stacks[*s] == 0) {
+            self.allin.add(s);
+            self.queue.retain(|q| *q != s);
+        }
+    }
+
     pub fn over(&self) -> bool {
         self.live.len() < 2
     }
@@ -274,7 +282,12 @@ impl Hand {
                 }
                 self.settled = true;
             }
-            let Some(p) = self.turn().filter(|p| *p != ME) else { return Ok(()) };
+            let Some(p) = self.turn() else { return Ok(()) };
+            if p == ME {
+                // A label that came late can show that somebody did not fold after all.
+                let late = (0..SEATS).any(|s| r.mine && r.bets[s] > self.put[s]);
+                return if late { lost("a bet does not fit my notes") } else { Ok(()) };
+            }
             let shown = r.bets[p];
             if !any && r.pot > self.paid && self.put.iter().any(|p| *p > 0) {
                 self.collected(r)?;
@@ -290,6 +303,11 @@ impl Hand {
             }
             let moved = |s: &usize| *s != ME && (r.bets[*s] > self.put[*s] || r.folded.has(*s));
             let later = self.queue[1..].iter().any(moved);
+            // Chips are gone from the stack, but the label with the bet is not there yet.
+            let paying = |start: i64| r.stacks[p] < start - self.total[p] - self.put[p];
+            if !r.folded.has(p) && self.start(p).is_some_and(paying) {
+                return Ok(());
+            }
             if r.folded.has(p) || later || r.mine {
                 let folds = self.cur > self.put[p] || r.folded.has(p);
                 self.apply(p, if folds { Move::Fold } else { Move::Check }, None)?;

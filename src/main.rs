@@ -3,13 +3,14 @@
 use clap::{Args, Parser, Subcommand};
 use offsuit_pilot::config::{SETTINGS, Settings};
 use offsuit_pilot::events::{Log, Tell};
-use offsuit_pilot::front::Terminal;
+use offsuit_pilot::front::{ASKING, Terminal};
 use offsuit_pilot::problem::{Res, problem};
 use offsuit_pilot::session::{self, Stop};
 use offsuit_pilot::ui::{self, Leave};
 use offsuit_pilot::{improve, plain, setup, words};
 use std::io::IsTerminal;
 use std::path::PathBuf;
+use std::sync::atomic::Ordering;
 use tokio::runtime::Runtime;
 
 /// A poker AI that plays on your iPhone over a USB cable, against Offsuit's bots, with play chips.
@@ -155,7 +156,6 @@ fn run(command: Option<Command>) -> Res<()> {
             change(&mut settings, "model", setup.model.as_ref())?;
             change(&mut settings, "tables", setup.tables.as_ref())?;
             change(&mut settings, "sizing", setup.sizing.as_ref())?;
-            settings.save()?;
             work.block_on(setup::run(settings, setup.skip_phone, &Terminal::new(setup.yes)))?;
             println!("\nReady. Open Offsuit on the iPhone and run: offsuit-pilot");
             Ok(())
@@ -199,6 +199,10 @@ async fn play_plainly(settings: Settings) -> Res<()> {
     let now = stop.now.clone();
     tokio::spawn(async move {
         if tokio::signal::ctrl_c().await.is_ok() {
+            if ASKING.load(Ordering::Relaxed) {
+                println!();
+                std::process::exit(130); // nothing has started yet, and the question would wait for ever
+            }
             now.send_replace(true);
         }
     });

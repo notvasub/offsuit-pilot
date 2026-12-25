@@ -2,6 +2,7 @@
 
 use std::io::{IsTerminal, Write};
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Instant;
 
 pub trait Front: Sync {
@@ -19,6 +20,9 @@ pub fn size(bytes: u64) -> String {
         _ => format!("{:.1} GB", bytes as f64 / 1e9),
     }
 }
+
+/// Whether a question is waiting for an answer in the terminal.
+pub static ASKING: AtomicBool = AtomicBool::new(false);
 
 /// Lines of text, and a progress line that is written over.
 pub struct Terminal {
@@ -63,10 +67,13 @@ impl Front for Terminal {
             println!("{question} There is nobody to answer. Use --yes to agree.");
             return false;
         }
+        ASKING.store(true, Ordering::Relaxed);
         print!("{question} {} ", if normal { "[Y/n]" } else { "[y/N]" });
         let _ = std::io::stdout().flush();
         let mut line = String::new();
-        if std::io::stdin().read_line(&mut line).unwrap_or(0) == 0 {
+        let read = std::io::stdin().read_line(&mut line).unwrap_or(0);
+        ASKING.store(false, Ordering::Relaxed);
+        if read == 0 {
             return false; // the input has ended
         }
         match line.trim().to_lowercase().as_str() {

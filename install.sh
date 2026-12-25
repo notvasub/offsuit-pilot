@@ -25,12 +25,15 @@ curl -fsSL --retry 3 -o "$NEW/$FILE.sha256" "$RELEASE/$FILE.sha256"
 tar -xzf "$NEW/$FILE" -C "$NEW"
 
 mkdir -p "$BIN"
+cp "$NEW/offsuit-pilot/offsuit-pilot" "$BIN/offsuit-pilot.new"
+"$BIN/offsuit-pilot.new" --version >/dev/null || {
+  rm -f "$BIN/offsuit-pilot.new"
+  stop "The program does not start on this Mac. Please open an issue."
+}
 # Version 0.1 was a Python program, which uv kept a link to in the same place.
 if [ -L "$BIN/offsuit-pilot" ] && command -v uv >/dev/null 2>&1; then uv tool uninstall offsuit-pilot >/dev/null 2>&1 || true; fi
-rm -f "$BIN/offsuit-pilot"
-mv "$NEW/offsuit-pilot/offsuit-pilot" "$BIN/offsuit-pilot"
+mv -f "$BIN/offsuit-pilot.new" "$BIN/offsuit-pilot" # in one step, so there is always a program that works
 PROGRAM="$BIN/offsuit-pilot"
-"$PROGRAM" --version >/dev/null || stop "The program does not start on this Mac. Please open an issue."
 
 case ":$PATH:" in
   *":$BIN:"*) say "Installed. Start it with: offsuit-pilot" ;;

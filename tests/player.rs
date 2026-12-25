@@ -9,6 +9,7 @@ use offsuit_pilot::engine::{Act, Brain, By, Chance, Decision, Question};
 use offsuit_pilot::events::{Event, Tell, Turn};
 use offsuit_pilot::player::{Options, Played, Player};
 use offsuit_pilot::problem::Res;
+use offsuit_pilot::tracker::Blinds;
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::mpsc::unbounded_channel;
@@ -21,10 +22,26 @@ struct Game {
 }
 
 async fn play(phone: &Pretend, brain: impl Brain, hands: u32, jev: Option<Jev>) -> Game {
-    let (send, mut told) = unbounded_channel();
     let blinds = phone.world().stakes().blinds;
-    let options =
-        Options { blinds, jev: jev.map(Arc::new), jev_wait: Duration::from_secs(3), last_hand: Arc::default() };
+    play_at(phone, brain, hands, jev, blinds, false).await
+}
+
+async fn play_at(
+    phone: &Pretend,
+    brain: impl Brain,
+    hands: u32,
+    jev: Option<Jev>,
+    blinds: Blinds,
+    resumed: bool,
+) -> Game {
+    let (send, mut told) = unbounded_channel();
+    let options = Options {
+        blinds,
+        jev: jev.map(Arc::new),
+        jev_wait: Duration::from_secs(3),
+        last_hand: Arc::default(),
+        resumed,
+    };
     let mut player = Player::new(phone.clone(), Arc::new(brain), phone.camera(), Tell(send), None, options);
     let result = player.play(hands).await;
     drop(player);
@@ -112,6 +129,17 @@ async fn a_wrong_bet_size_is_not_confirmed() {
     let game = play(&phone, Always(Act::Raise, Some(500)), 5, None).await;
     assert!(game.result.unwrap_err().0.contains("I did not confirm it"));
     assert!(phone.world().mine.iter().all(|(act, _)| *act != Act::Raise));
+}
+
+#[tokio::test(start_paused = true, flavor = "current_thread")]
+async fn an_open_table_with_other_stakes_is_not_played() {
+    for seed in 0..20 {
+        let phone = Pretend::new(World::seated(seed, 7)); // 100K/200K
+        let low = STAKES[0].blinds;
+        let game = play_at(&phone, Always(Act::Call, None), 1, None, low, true).await;
+        assert!(game.result.unwrap_err().0.contains("other stakes"));
+        assert!(phone.world().mine.is_empty());
+    }
 }
 
 /// A small web server that always picks the same control.

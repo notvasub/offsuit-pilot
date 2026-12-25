@@ -1,10 +1,4 @@
-__pycache__/
-*.pyc
-.venv/
-dist/
-.pytest_cache/
-.ruff_cache/
-.DS_Store
+/target/
+/vendor/
 *.plcp*
-uv.lock.bak
-runs/
+.DS_Store

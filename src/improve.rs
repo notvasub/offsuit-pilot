@@ -70,8 +70,9 @@ fn passes(folder: &Path, front: &dyn Front) -> Res<()> {
     for tidy in [&["fmt"][..], &["clippy", "--quiet", "--all-targets"]] {
         let _ = Command::new("cargo").args(tidy).current_dir(folder).stderr(Stdio::null()).status();
     }
-    let result = run(folder, "cargo", &["test", "--quiet"])
-        .and_then(|()| run(folder, "cargo", &["build", "--quiet", "--release"]));
+    let target = folder.join("target").display().to_string(); // wherever the user normally has it
+    let result = run(folder, "cargo", &["test", "--quiet", "--target-dir", &target])
+        .and_then(|()| run(folder, "cargo", &["build", "--quiet", "--release", "--target-dir", &target]));
     let _ = std::fs::remove_file(rules);
     result
 }

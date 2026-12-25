@@ -211,7 +211,6 @@ fn a_short_all_in_that_was_missed_is_given_to_the_right_player() {
 fn asking_ahead_does_not_give_the_callers_extra_chips() {
     let mut h = Hand::new(LOW, &row(&[(3, 1), (4, 2)]), Seats::all()).unwrap();
     h.apply(ME, Move::Raise(12), None).unwrap();
-    let stacks = [200, 200, 200, 199, 198, 188];
     let futures = h.futures(8);
     assert!(futures.is_empty()); // my turn only comes again after a raise
     let h = Hand::new(LOW, &row(&[(2, 1), (3, 2)]), Seats::all()).unwrap();
@@ -222,7 +221,6 @@ fn asking_ahead_does_not_give_the_callers_extra_chips() {
         let now = std::array::from_fn(|s| start[s] - (future.put[s] - h.put[s]));
         assert_eq!(future.starts(&now), [200; 6]);
     }
-    let _ = stacks;
 }
 
 #[test]
